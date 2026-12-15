@@ -33,6 +33,7 @@ public class RadioService extends Service {
     private ExoPlayer player;
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
+    private AudioManager.OnAudioFocusChangeListener focusListener;
     private boolean hasFocus;
     private PowerManager.WakeLock wakeLock;
     private static String curName = "";
@@ -51,19 +52,25 @@ public class RadioService extends Service {
         }
         player = new ExoPlayer.Builder(this).build();
         player.addListener(new PlaybackListener());
-        focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                .setOnAudioFocusChangeListener(fc -> {
-                    if (fc == AudioManager.AUDIOFOCUS_LOSS
-                            || fc == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                        if (player != null) player.pause();
-                    } else if (fc == AudioManager.AUDIOFOCUS_GAIN) {
-                        if (player != null) player.play();
-                    }
-                })
-                .build();
+
+        // 统一焦点变化逻辑，API 26 前后共用
+        focusListener = fc -> {
+            if (fc == AudioManager.AUDIOFOCUS_LOSS
+                    || fc == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                if (player != null) player.pause();
+            } else if (fc == AudioManager.AUDIOFOCUS_GAIN) {
+                if (player != null) player.play();
+            }
+        };
+        // AudioFocusRequest 是 API 26+，Android 6.0(API 23) 无此类，必须按版本构造
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                    .setOnAudioFocusChangeListener(focusListener)
+                    .build();
+        }
     }
 
     private static final class PlaybackListener implements Player.Listener {
@@ -127,14 +134,25 @@ public class RadioService extends Service {
     }
 
     private void requestFocus() {
-        if (audioManager == null) return;
-        int r = audioManager.requestAudioFocus(focusRequest);
+        if (audioManager == null || focusListener == null) return;
+        int r;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
+            r = audioManager.requestAudioFocus(focusRequest);
+        } else {
+            // 旧版 API（API 23 及以下）：用已废弃但仍有效的三参数方法
+            r = audioManager.requestAudioFocus(focusListener,
+                    AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+        }
         hasFocus = r == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
     }
 
     private void abandonFocus() {
-        if (audioManager != null && hasFocus) {
-            audioManager.abandonAudioFocusRequest(focusRequest);
+        if (audioManager != null && hasFocus && focusListener != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
+                audioManager.abandonAudioFocusRequest(focusRequest);
+            } else {
+                audioManager.abandonAudioFocus(focusListener);
+            }
             hasFocus = false;
         }
     }
