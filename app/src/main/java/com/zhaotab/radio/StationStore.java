@@ -88,4 +88,3 @@ public final class StationStore {
         catch (Exception e) { return 999f; }
     }
 }
-}
