@@ -36,7 +36,6 @@ public class MainActivity extends Activity implements RadioService.Callback,
     private LinearLayout filterBar;
     private HorizontalScrollView filterScroll;
     private RecyclerView rv;
-    private Button btnScreenOff;
 
     private boolean musicOnly = false;      // 波段：false=全部，true=音乐台
     private String region = null;           // 地区：null=全部地区
@@ -54,9 +53,6 @@ public class MainActivity extends Activity implements RadioService.Callback,
         filterBar = findViewById(R.id.catBar);
         filterScroll = findViewById(R.id.filterScroll);
         rv = findViewById(R.id.rvStations);
-        btnScreenOff = findViewById(R.id.btnScreenOff);
-
-        btnScreenOff.setOnClickListener(v -> enterScreenOff());
 
         all = StationUpdate.loadCache(this);
         if (all.isEmpty()) all = StationStore.load(this);
@@ -111,13 +107,13 @@ public class MainActivity extends Activity implements RadioService.Callback,
             if (!known) addRegion(StationStore.regionLabel(p), p, e.getValue());
         }
 
-        updateFilterFocus();
+        updateFilterFocus(false);   // 重建筛选栏时不抢焦点（焦点在列表上）
     }
 
     private void addFilter(String label) {
         Button btn = new Button(this);
         btn.setText(label);
-        btn.setFocusable(false);           // 焦点由遥控器统一管理，避免抢焦点
+        // 可聚焦：遥控器焦点落到标签上，HorizontalScrollView 自动跟随，不会滚出视野
         btn.setBackgroundResource(R.drawable.cat_selector);
         btn.setTextColor(getResources().getColorStateList(R.drawable.cat_text));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -130,7 +126,6 @@ public class MainActivity extends Activity implements RadioService.Callback,
     private void addRegion(String label, String p, int count) {
         Button btn = new Button(this);
         btn.setText(label + " " + count);
-        btn.setFocusable(false);
         btn.setBackgroundResource(R.drawable.cat_selector);
         btn.setTextColor(getResources().getColorStateList(R.drawable.cat_text));
         btn.setTag(p);
@@ -148,18 +143,25 @@ public class MainActivity extends Activity implements RadioService.Callback,
         return out;
     }
 
-    private void updateFilterFocus() {
+    private void updateFilterFocus(final boolean grabFocus) {
         for (int i = 0; i < filterBar.getChildCount(); i++) {
             filterBar.getChildAt(i).setSelected(i == filterIndex);
         }
-        // 让当前焦点项滚动可见
-        View cur = filterBar.getChildAt(filterIndex);
-        if (cur != null) {
-            int left = cur.getLeft(), right = cur.getRight();
-            int sLeft = filterScroll.getScrollX(), sRight = sLeft + filterScroll.getWidth();
-            if (left < sLeft) filterScroll.scrollTo(left, 0);
-            else if (right > sRight) filterScroll.scrollTo(right - filterScroll.getWidth(), 0);
-        }
+        // 布局完成后再取坐标：让选中项居中显示，且（用户主动切换时）获得真实焦点
+        // 焦点态有蓝底+描边，遥控器一眼可见，不会被滚出视野
+        filterBar.post(new Runnable() {
+            @Override public void run() {
+                View cur = filterBar.getChildAt(filterIndex);
+                if (cur == null) return;
+                if (grabFocus) cur.requestFocus();
+                int target = cur.getLeft() + cur.getWidth() / 2 - filterScroll.getWidth() / 2;
+                int max = filterBar.getWidth() - filterScroll.getWidth();
+                if (max < 0) max = 0;
+                if (target < 0) target = 0;
+                if (target > max) target = max;
+                filterScroll.scrollTo(target, 0);
+            }
+        });
     }
 
     /** 应用筛选：波段 + 地区（与原站 Yt(t,e) 逻辑一致） */
@@ -191,7 +193,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
         } else {
             region = index - 2 < regionKeys.size() ? regionKeys.get(index - 2) : null;
         }
-        updateFilterFocus();
+        updateFilterFocus(true);    // 用户左右键切换：选中标签获得焦点并居中，明确可见
         applyFilter();
         rv.scrollToPosition(0);
     }
@@ -271,11 +273,8 @@ public class MainActivity extends Activity implements RadioService.Callback,
         }
 
         View focus = getCurrentFocus();
-        boolean onScreenOffBtn = focus == btnScreenOff;
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-            // 焦点在熄屏按钮上时，左右键交还给系统（不切筛选）
-            if (onScreenOffBtn) return super.onKeyDown(keyCode, event);
             // 左右键用于切筛选项（与原站横向筛选一致）
             int delta = keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1;
             int next = filterIndex + delta;
@@ -286,18 +285,11 @@ public class MainActivity extends Activity implements RadioService.Callback,
         }
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            // 熄屏按钮上按 UP 回到列表末项
-            if (onScreenOffBtn) {
-                View child = rv.getChildAt(rv.getChildCount() - 1);
-                if (child != null) { child.requestFocus(); return true; }
-            }
             // 列表上移到顶后，焦点回到筛选栏
             if (focus != null && focus.getParent() == rv) {
                 int first = ((LinearLayoutManager) rv.getLayoutManager()).findFirstVisibleItemPosition();
                 if (first <= 0) {
-                    Button b = (Button) filterBar.getChildAt(filterIndex);
-                    b.setFocusable(true);
-                    b.requestFocus();
+                    filterBar.getChildAt(filterIndex).requestFocus();
                     return true;
                 }
             }
