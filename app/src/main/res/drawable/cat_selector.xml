@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 互斥高亮：唯一来源是真实焦点。selected 态不再着色，避免与焦点叠加多标签高亮 -->
+    <!-- 焦点态：遥控器焦点在标签上，蓝底+亮描边（优先级最高） -->
     <item android:state_focused="true">
         <shape android:shape="rectangle">
             <solid android:color="#2A5CDB" />
             <corners android:radius="20dp" />
             <stroke android:width="2dp" android:color="#7DB1FF" />
+        </shape>
+    </item>
+    <!-- 筛选类别兜底态：焦点在列表时，当前筛选类别蓝底（无描边），与焦点态互斥 -->
+    <item android:state_selected="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#2A5CDB" />
+            <corners android:radius="20dp" />
         </shape>
     </item>
     <item>

@@ -67,7 +67,11 @@ public class MainActivity extends Activity implements RadioService.Callback,
         buildFilterBar();
         applyFilter();
         rv.requestFocus();  // 初始焦点给列表，避免首个标签（音乐台）因默认焦点长期高亮
-        rv.post(() -> { View first = rv.getChildAt(0); if (first != null) first.requestFocus(); });
+        rv.post(() -> {
+            View first = rv.getChildAt(0);
+            if (first != null) first.requestFocus();
+            syncFilterHighlight();   // 焦点在列表 → 当前筛选类别 selected 兜底高亮
+        });
         RadioService.setCallback(this);
         tvHint.setText(HINT);
 
@@ -150,23 +154,35 @@ public class MainActivity extends Activity implements RadioService.Callback,
     }
 
     private void updateFilterFocus(final boolean grabFocus) {
-        // 互斥：不再 setSelected（selected 蓝底会与焦点蓝底叠加成多标签高亮）。
-        // 高亮唯一来源是真实焦点 state_focused，选中与高亮恒为同一项。
-        // 布局完成后再取坐标：让选中项居中显示，且（用户主动切换时）获得真实焦点
-        // 焦点态有蓝底+描边，遥控器一眼可见，不会被滚出视野
+        // 布局完成后再判断可见性与焦点，避免坐标系未就绪
         filterBar.post(new Runnable() {
             @Override public void run() {
                 View cur = filterBar.getChildAt(filterIndex);
                 if (cur == null) return;
                 if (grabFocus) cur.requestFocus();
-                int target = cur.getLeft() + cur.getWidth() / 2 - filterScroll.getWidth() / 2;
-                int max = filterBar.getWidth() - filterScroll.getWidth();
-                if (max < 0) max = 0;
-                if (target < 0) target = 0;
-                if (target > max) target = max;
-                filterScroll.scrollTo(target, 0);
+                // 仅当标签不在可视范围内时，做最小滚动让它露出；在范围内就不动（不刻意居中）
+                int left = cur.getLeft(), right = cur.getRight();
+                int sLeft = filterScroll.getScrollX(), sRight = sLeft + filterScroll.getWidth();
+                if (left < sLeft) filterScroll.scrollTo(left, 0);
+                else if (right > sRight) filterScroll.scrollTo(right - filterScroll.getWidth(), 0);
+                syncFilterHighlight();
             }
         });
+    }
+
+    /** 高亮互斥同步：
+     *  焦点在标签栏 → 只有焦点标签高亮（state_focused 蓝底+描边），清掉所有 selected；
+     *  焦点在列表   → 当前筛选类别标签以 selected 蓝底兜底，用户始终知道在哪个类别。
+     *  两种状态互斥，标签栏任何时刻最多一个高亮。 */
+    private void syncFilterHighlight() {
+        for (int i = 0; i < filterBar.getChildCount(); i++) {
+            filterBar.getChildAt(i).setSelected(false);
+        }
+        View f = getCurrentFocus();
+        if (f != null && f.getParent() == filterBar) return;  // 焦点在标签栏，由 focused 态高亮
+        if (filterIndex >= 0 && filterIndex < filterBar.getChildCount()) {
+            filterBar.getChildAt(filterIndex).setSelected(true);
+        }
     }
 
     /** 应用筛选：波段 + 地区（与原站 Yt(t,e) 逻辑一致） */
@@ -208,19 +224,16 @@ public class MainActivity extends Activity implements RadioService.Callback,
         rv.scrollToPosition(0);
     }
 
-    /** 当前播放电台滚动到列表可见区域（居中），保证不失去视觉焦点 */
+    /** 当前播放电台：仅当不在屏幕范围内时才最小滚动露出；在范围内不动、不居中 */
     private void keepCurrentVisible() {
         if (current == null) return;
         int idx = shown.indexOf(current);
         if (idx < 0) return;
         LinearLayoutManager lm = (LinearLayoutManager) rv.getLayoutManager();
-        // smoothScrollToPositionInCenter 在部分旧 TV 上不稳，用 scrollToPositionWithOffset 居中
         int first = lm.findFirstVisibleItemPosition();
         int last = lm.findLastVisibleItemPosition();
-        if (idx < first || idx > last) {
-            int offset = rv.getHeight() / 2;
-            rv.post(() -> lm.scrollToPositionWithOffset(idx, offset));
-        }
+        // scrollToPosition 只做最小滚动让它露出，不会居中；在范围内则不调用
+        rv.post(() -> rv.scrollToPosition(idx));
     }
 
     /** 熄屏听：仅在正在播放时进入，避免误触黑屏无声音 */
@@ -239,6 +252,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
         playing = true;
         tvNow.setText("正在播放：" + s.name);
         keepCurrentVisible();            // 当前台滚动到视野内
+        rv.post(this::syncFilterHighlight);  // 播放后焦点在列表：筛选类别保持高亮
         RadioService.play(this, s.name, s.url);
     }
 
@@ -319,6 +333,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
                 int first = ((LinearLayoutManager) rv.getLayoutManager()).findFirstVisibleItemPosition();
                 if (first <= 0) {
                     filterBar.getChildAt(filterIndex).requestFocus();
+                    filterBar.post(this::syncFilterHighlight);  // 焦点回标签栏：清 selected，focused 高亮
                     return true;
                 }
             }
@@ -329,7 +344,11 @@ public class MainActivity extends Activity implements RadioService.Callback,
             // 从筛选栏下到列表
             if (focus != null && focus.getParent() == filterBar) {
                 View child = rv.getChildAt(0);
-                if (child != null) { child.requestFocus(); return true; }
+                if (child != null) {
+                    child.requestFocus();
+                    rv.post(this::syncFilterHighlight);  // 焦点回列表：筛选类别 selected 兜底高亮
+                    return true;
+                }
             }
             return super.onKeyDown(keyCode, event);
         }
