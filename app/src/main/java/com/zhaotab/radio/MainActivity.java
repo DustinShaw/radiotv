@@ -43,6 +43,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
     private int filterIndex = 1;            // 当前焦点在筛选栏第几项（1=全部，避免"音乐台"默认高亮）
     private Station current;                // 当前播放电台（常驻视野）
     private boolean resolving = false;
+    private boolean playing = false;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
