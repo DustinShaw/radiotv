@@ -1,0 +1,47 @@
+package com.zhaotab.radio;
+
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+
+import androidx.recyclerview.widget.RecyclerView;
+
+import java.util.List;
+
+public class StationAdapter extends RecyclerView.Adapter<StationAdapter.VH> {
+
+    public interface Listener { void onPlayClicked(Station s); }
+
+    private final List<Station> data;
+    private final Listener listener;
+
+    public StationAdapter(List<Station> data, Listener listener) {
+        this.data = data;
+        this.listener = listener;
+    }
+
+    static class VH extends RecyclerView.ViewHolder {
+        TextView name, meta;
+        VH(View v) {
+            super(v);
+            name = v.findViewById(R.id.itemName);
+            meta = v.findViewById(R.id.itemMeta);
+        }
+    }
+
+    @Override public VH onCreateViewHolder(ViewGroup parent, int vt) {
+        View v = LayoutInflater.from(parent.getContext())
+                .inflate(R.layout.item_station, parent, false);
+        return new VH(v);
+    }
+
+    @Override public void onBindViewHolder(VH h, int pos) {
+        Station s = data.get(pos);
+        h.name.setText(s.name);
+        h.meta.setText(s.meta());
+        h.itemView.setOnClickListener(v -> listener.onPlayClicked(s));
+    }
+
+    @Override public int getItemCount() { return data.size(); }
+}
