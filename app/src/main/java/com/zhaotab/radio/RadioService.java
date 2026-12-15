@@ -9,7 +9,6 @@ import android.content.Intent;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
-import android.media.audiofx.Visualizer;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -28,7 +27,6 @@ public class RadioService extends Service {
         void onPlaying(String name);
         void onStopped();
         void onError(String msg);
-        void onLevel(float level);   // 0..1 音频电平，驱动 VU 表
     }
 
     private static volatile Callback callback;
@@ -38,7 +36,6 @@ public class RadioService extends Service {
     private AudioManager.OnAudioFocusChangeListener focusListener;
     private boolean hasFocus;
     private PowerManager.WakeLock wakeLock;
-    private Visualizer visualizer;
     private static String curName = "";
 
     public static void setCallback(Callback c) { callback = c; }
@@ -108,46 +105,11 @@ public class RadioService extends Service {
         player.setMediaItem(MediaItem.fromUri(url));
         player.prepare();
         player.play();
-        attachVisualizer();
         notifyForeground();
-    }
-
-    /** 采集真实音频波形驱动 VU 表；无 RECORD_AUDIO 权限或不支持时静默跳过，由 UI 走动画兜底 */
-    private void attachVisualizer() {
-        releaseVisualizer();
-        try {
-            int session = player.getAudioSessionId();
-            if (session == 0) return;   // session 尚未就绪
-            visualizer = new Visualizer(session);
-            visualizer.setCaptureSize(Visualizer.getCaptureSizeRange()[0]);
-            visualizer.setDataCaptureListener(new Visualizer.OnDataCaptureListener() {
-                @Override public void onWaveFormDataCapture(Visualizer v, byte[] wave, int rate) {
-                    long sum = 0;
-                    for (byte b : wave) { int s = b - 128; sum += s * s; }
-                    double rms = Math.sqrt((double) sum / wave.length) / 128.0;
-                    // 放大并压缩到 0..1，让小音量也有可见摆动
-                    float lvl = (float) (rms * 3.2);
-                    if (lvl > 1f) lvl = 1f;
-                    if (callback != null) callback.onLevel(lvl);
-                }
-                @Override public void onFftDataCapture(Visualizer v, byte[] fft, int rate) { }
-            }, Visualizer.getMaxCaptureRate() / 2, true, false);
-            visualizer.setEnabled(true);
-        } catch (Exception e) {
-            releaseVisualizer();   // 无权限/不支持：UI 侧用动画兜底
-        }
-    }
-
-    private void releaseVisualizer() {
-        if (visualizer != null) {
-            try { visualizer.setEnabled(false); visualizer.release(); } catch (Exception ignored) { }
-            visualizer = null;
-        }
     }
 
     /** 仅复位播放器，不通知 UI 停止状态 */
     private void resetPlayer() {
-        releaseVisualizer();
         if (player != null) { player.stop(); player.clearMediaItems(); }
         abandonFocus();
         releaseWakeLock();
@@ -228,7 +190,6 @@ public class RadioService extends Service {
     }
 
     @Override public void onDestroy() {
-        releaseVisualizer();
         if (player != null) player.release();
         abandonFocus();
         releaseWakeLock();

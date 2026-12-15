@@ -6,31 +6,17 @@
     android:background="#10131A"
     android:padding="24dp">
 
-    <!-- 顶部状态栏：单行标题 + 右侧单红灯 -->
-    <LinearLayout
+    <!-- 顶部状态栏 -->
+    <TextView
+        android:id="@+id/tvNow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:background="#1B2233">
-
-        <TextView
-            android:id="@+id/tvNow"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="电台随身听"
-            android:textColor="#FFFFFF"
-            android:textSize="30sp"
-            android:textStyle="bold"
-            android:padding="14dp" />
-
-        <com.zhaotab.radio.VuMeterView
-            android:id="@+id/vuMeter"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_marginRight="18dp" />
-    </LinearLayout>
+        android:text="电台随身听"
+        android:textColor="#FFFFFF"
+        android:textSize="30sp"
+        android:textStyle="bold"
+        android:padding="14dp"
+        android:background="#1B2233" />
 
     <!-- 筛选栏：波段 + 地区，遥控器左右切换 -->
     <HorizontalScrollView

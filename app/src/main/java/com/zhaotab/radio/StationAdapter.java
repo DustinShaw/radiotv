@@ -15,14 +15,11 @@ public class StationAdapter extends RecyclerView.Adapter<StationAdapter.VH> {
 
     private final List<Station> data;
     private final Listener listener;
-    private Station current;   // 当前播放电台（高亮）
 
     public StationAdapter(List<Station> data, Listener listener) {
         this.data = data;
         this.listener = listener;
     }
-
-    public void setCurrent(Station s) { this.current = s; }
 
     static class VH extends RecyclerView.ViewHolder {
         TextView name, meta;
@@ -41,13 +38,8 @@ public class StationAdapter extends RecyclerView.Adapter<StationAdapter.VH> {
 
     @Override public void onBindViewHolder(VH h, int pos) {
         Station s = data.get(pos);
-        boolean isCurrent = current != null
-                && ((current.id != null && !current.id.isEmpty() && current.id.equals(s.id))
-                    || (current.url != null && current.url.equals(s.url)));
-        h.name.setText((isCurrent ? "▶ " : "") + s.name);
-        h.name.setTextColor(isCurrent ? 0xFFFFD24A : 0xFFFFFFFF);
+        h.name.setText(s.name);
         h.meta.setText(s.meta());
-        h.itemView.setBackgroundColor(isCurrent ? 0xFF2A3348 : 0x00000000);
         h.itemView.setOnClickListener(v -> listener.onPlayClicked(s));
     }
 
