@@ -18,8 +18,9 @@
         android:padding="14dp"
         android:background="#1B2233" />
 
-    <!-- 分类栏：遥控器左右切换 -->
+    <!-- 筛选栏：波段 + 地区，遥控器左右切换 -->
     <HorizontalScrollView
+        android:id="@+id/filterScroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:scrollbars="none"

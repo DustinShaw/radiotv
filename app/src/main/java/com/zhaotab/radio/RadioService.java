@@ -83,7 +83,7 @@ public class RadioService extends Service {
 
     private void start(String name, String url) {
         if (url == null || url.isEmpty()) return;
-        stop();
+        resetPlayer();   // 内部复位，不回调 onStopped（避免切台时误显示"已停止"）
         curName = name == null ? "电台" : name;
         requestFocus();
         player.setMediaItem(MediaItem.fromUri(url));
@@ -92,10 +92,15 @@ public class RadioService extends Service {
         notifyForeground();
     }
 
-    private void stop() {
+    /** 仅复位播放器，不通知 UI 停止状态 */
+    private void resetPlayer() {
         if (player != null) { player.stop(); player.clearMediaItems(); }
         abandonFocus();
         stopForeground(true);
+    }
+
+    private void stop() {
+        resetPlayer();
         if (callback != null) callback.onStopped();
     }
 
