@@ -328,7 +328,18 @@ public class MainActivity extends Activity implements RadioService.Callback,
         adapter.setPlaying(s);
         RadioService.play(this, s.name, s.url);
         keepCurrentVisible();
+        focusStation(s);
         updateUI();
+    }
+
+    /** 滚动/刷新后把焦点还给电台行，避免焦点掉到快捷栏导致上下键失效 */
+    private void focusStation(final Station s) {
+        if (s == null) return;
+        final String key = FavoritesStore.keyOf(s);
+        rv.post(() -> {
+            View v = rv.findViewWithTag(key);
+            if (v != null) v.requestFocus();
+        });
     }
 
     /** 当前播放台仅在不可见时最小滚动露出 */
