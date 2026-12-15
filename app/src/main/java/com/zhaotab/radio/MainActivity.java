@@ -227,7 +227,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
         if (mode != MODE_ALL) return;
         for (int i = 0; i < filterBar.getChildCount(); i++) filterBar.getChildAt(i).setSelected(false);
         View f = getCurrentFocus();
-        if (f != null && f.getParent() == filterBar) return;
+        if (f != null && (inside(f, filterBar) || f == filterScroll)) return;
         if (filterIndex >= 0 && filterIndex < filterBar.getChildCount()) {
             filterBar.getChildAt(filterIndex).setSelected(true);
         }
@@ -309,7 +309,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
         int pos = 0;
         String focusKey = "";
         View f = getCurrentFocus();
-        if (f != null && f.getParent() == rv && f.getTag() instanceof String) focusKey = (String) f.getTag();
+        if (f != null && inside(f, rv) && f.getTag() instanceof String) focusKey = (String) f.getTag();
         LinearLayoutManager lm = (LinearLayoutManager) rv.getLayoutManager();
         if (lm != null) pos = Math.max(lm.findFirstVisibleItemPosition(), 0);
         FavoritesStore.saveNav(this, musicOnly, region, filterIndex, pos, focusKey);
@@ -492,12 +492,21 @@ public class MainActivity extends Activity implements RadioService.Callback,
         }
     }
 
+    /** 焦点可能在 ScrollView 容器上，需要按祖先判断所属区域 */
+    private boolean inside(View v, View group) {
+        while (v != null) {
+            if (v == group) return true;
+            v = v.getParent() instanceof View ? (View) v.getParent() : null;
+        }
+        return false;
+    }
+
     private void updateHint() {
         if (tvHint == null) return;
         View f = getCurrentFocus();
-        if (f != null && f.getParent() == filterBar) tvHint.setText(HINT_FILTER);
-        else if (f != null && f.getParent() == quickBar) tvHint.setText(HINT_QUICK);
-        else if (f != null && f.getParent() == playBar) tvHint.setText(HINT_PLAY);
+        if (f != null && (inside(f, filterBar) || f == filterScroll)) tvHint.setText(HINT_FILTER);
+        else if (f != null && (inside(f, quickBar) || f == quickScroll)) tvHint.setText(HINT_QUICK);
+        else if (f != null && inside(f, playBar)) tvHint.setText(HINT_PLAY);
         else tvHint.setText(HINT_LIST);
     }
 
@@ -534,13 +543,13 @@ public class MainActivity extends Activity implements RadioService.Callback,
         }
 
         View focus = getCurrentFocus();
-        boolean inFilter = focus != null && focus.getParent() == filterBar;
-        boolean inQuick = focus != null && focus.getParent() == quickBar;
-        boolean inPlay = focus != null && focus.getParent() == playBar;
-        boolean inList = focus != null && focus.getParent() == rv;
+        boolean inFilter = focus != null && (inside(focus, filterBar) || focus == filterScroll);
+        boolean inQuick = focus != null && (inside(focus, quickBar) || focus == quickScroll);
+        boolean inPlay = focus != null && inside(focus, playBar);
+        boolean inList = focus != null && inside(focus, rv);
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-            // 左右键只在筛选栏/列表里切换类别；按钮条交给系统焦点导航
+            // 左右键只在筛选栏/列表里切换类别；快捷栏与播放控制条交给系统焦点导航
             if (inQuick || inPlay) return super.onKeyDown(keyCode, event);
             int delta = keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1;
             int next = filterIndex + delta;
@@ -558,6 +567,9 @@ public class MainActivity extends Activity implements RadioService.Callback,
                             ? filterBar.getChildAt(filterIndex) : quickBar.getChildAt(0);
                     if (target != null) { target.requestFocus(); return true; }
                 }
+            } else if (inFilter) {
+                View target = quickBar.getChildAt(quickBar.getChildCount() - 1);
+                if (target != null) { target.requestFocus(); return true; }
             } else if (inPlay) {
                 View target = mode == MODE_ALL && filterBar.getChildAt(filterIndex) != null
                         ? filterBar.getChildAt(filterIndex) : quickBar.getChildAt(0);
@@ -567,10 +579,14 @@ public class MainActivity extends Activity implements RadioService.Callback,
         }
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-            if (inFilter || inQuick) {
-                View target = mode == MODE_ALL && filterBar.getChildAt(filterIndex) != null
-                        && inQuick ? filterBar.getChildAt(filterIndex) : playBar.getChildAt(0);
-                if (inFilter) target = rv.getChildAt(0);
+            if (inFilter) {
+                View target = rv.getChildAt(0);
+                if (target != null) { target.requestFocus(); return true; }
+            } else if (inQuick) {
+                View target = playBar.getChildAt(0);
+                if (target != null) { target.requestFocus(); return true; }
+            } else if (inPlay) {
+                View target = rv.getChildAt(0);
                 if (target != null) { target.requestFocus(); return true; }
             }
             return super.onKeyDown(keyCode, event);
