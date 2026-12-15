@@ -92,7 +92,8 @@ public class MainActivity extends Activity implements RadioService.Callback,
         Map<String, Integer> counts = new LinkedHashMap<>();
         for (Station s : base) {
             String p = s.province == null ? "" : s.province;
-            counts.put(p, counts.getOrDefault(p, 0) + 1);
+            Integer cnt = counts.get(p);   // 不用 Map.getOrDefault（API 24+，Android 6.0 会崩溃）
+            counts.put(p, (cnt == null ? 0 : cnt) + 1);
         }
         // 全部地区
         addRegion("全部地区", null, base.size());
