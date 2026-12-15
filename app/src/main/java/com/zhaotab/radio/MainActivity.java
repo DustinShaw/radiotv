@@ -339,7 +339,8 @@ public class MainActivity extends Activity implements RadioService.Callback,
         for (int i = 0; i < shown.size(); i++) {
             if (key.equals(FavoritesStore.keyOf(shown.get(i)))) { idx = i; break; }
         }
-        if (idx >= 0) rv.post(() -> rv.scrollToPosition(idx));
+        final int target = idx;
+        if (target >= 0) rv.post(() -> rv.scrollToPosition(target));
     }
 
     private void stepStation(int delta) {
