@@ -27,7 +27,7 @@ import java.util.Map;
 public class MainActivity extends Activity implements RadioService.Callback,
         StationAdapter.Listener, StationUpdate.Callback {
 
-    private static final String HINT = "▲▼ 选台　◀▶ 切换筛选　确定 播放　熄屏听 黑屏续播　返回 退出";
+    private static final String HINT = "▲▼ 选台　◀▶ 切换筛选　确定 播放　菜单键/播放键 熄屏听　返回 退出";
 
     private List<Station> all = new ArrayList<>();
     private List<Station> shown = new ArrayList<>();
@@ -258,6 +258,15 @@ public class MainActivity extends Activity implements RadioService.Callback,
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             RadioService.stop(this);
             finish();
+            return true;
+        }
+
+        // 熄屏听快捷键：任意焦点位置直达（列表几百项，方向键几乎无法滚到底部按钮）
+        // 覆盖常见 TV 遥控器：菜单键 / 播放暂停键 / 红色键
+        if (keyCode == KeyEvent.KEYCODE_MENU
+                || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                || keyCode == KeyEvent.KEYCODE_PROG_RED) {
+            enterScreenOff();
             return true;
         }
 
