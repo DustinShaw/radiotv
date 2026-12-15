@@ -1,6 +1,7 @@
 package com.zhaotab.radio;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
@@ -26,7 +27,7 @@ import java.util.Map;
 public class MainActivity extends Activity implements RadioService.Callback,
         StationAdapter.Listener, StationUpdate.Callback {
 
-    private static final String HINT = "▲▼ 选台　◀▶ 切换筛选　确定 播放　返回 退出";
+    private static final String HINT = "▲▼ 选台　◀▶ 切换筛选　确定 播放　熄屏听 黑屏续播　返回 退出";
 
     private List<Station> all = new ArrayList<>();
     private List<Station> shown = new ArrayList<>();
@@ -35,6 +36,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
     private LinearLayout filterBar;
     private HorizontalScrollView filterScroll;
     private RecyclerView rv;
+    private Button btnScreenOff;
 
     private boolean musicOnly = false;      // 波段：false=全部，true=音乐台
     private String region = null;           // 地区：null=全部地区
@@ -52,6 +54,9 @@ public class MainActivity extends Activity implements RadioService.Callback,
         filterBar = findViewById(R.id.catBar);
         filterScroll = findViewById(R.id.filterScroll);
         rv = findViewById(R.id.rvStations);
+        btnScreenOff = findViewById(R.id.btnScreenOff);
+
+        btnScreenOff.setOnClickListener(v -> enterScreenOff());
 
         all = StationUpdate.loadCache(this);
         if (all.isEmpty()) all = StationStore.load(this);
@@ -190,6 +195,16 @@ public class MainActivity extends Activity implements RadioService.Callback,
         rv.scrollToPosition(0);
     }
 
+    /** 熄屏听：仅在正在播放时进入，避免误触黑屏无声音 */
+    private void enterScreenOff() {
+        if (current == null) {
+            Toast.makeText(this, "请先选台播放，再按熄屏听", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        startActivity(new Intent(this, ScreenOffActivity.class));
+        overridePendingTransition(0, 0);
+    }
+
     @Override public void onPlayClicked(Station s) {
         current = s;
         resolving = false;
@@ -246,8 +261,11 @@ public class MainActivity extends Activity implements RadioService.Callback,
         }
 
         View focus = getCurrentFocus();
+        boolean onScreenOffBtn = focus == btnScreenOff;
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            // 焦点在熄屏按钮上时，左右键交还给系统（不切筛选）
+            if (onScreenOffBtn) return super.onKeyDown(keyCode, event);
             // 左右键用于切筛选项（与原站横向筛选一致）
             int delta = keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1;
             int next = filterIndex + delta;
@@ -258,6 +276,11 @@ public class MainActivity extends Activity implements RadioService.Callback,
         }
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            // 熄屏按钮上按 UP 回到列表末项
+            if (onScreenOffBtn) {
+                View child = rv.getChildAt(rv.getChildCount() - 1);
+                if (child != null) { child.requestFocus(); return true; }
+            }
             // 列表上移到顶后，焦点回到筛选栏
             if (focus != null && focus.getParent() == rv) {
                 int first = ((LinearLayoutManager) rv.getLayoutManager()).findFirstVisibleItemPosition();

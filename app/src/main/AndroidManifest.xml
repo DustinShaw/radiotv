@@ -32,6 +32,14 @@
             </intent-filter>
         </activity>
 
+        <!-- 熄屏听：全屏黑幕，音频由 RadioService 继续；返回键点亮退出 -->
+        <activity
+            android:name=".ScreenOffActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout" />
+
         <service
             android:name=".RadioService"
             android:exported="false"

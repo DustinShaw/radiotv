@@ -13,6 +13,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
@@ -33,6 +34,7 @@ public class RadioService extends Service {
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
     private boolean hasFocus;
+    private PowerManager.WakeLock wakeLock;
     private static String curName = "";
 
     public static void setCallback(Callback c) { callback = c; }
@@ -42,6 +44,11 @@ public class RadioService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm != null) {
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RadioTV::Playback");
+            wakeLock.setReferenceCounted(false);
+        }
         player = new ExoPlayer.Builder(this).build();
         player.addListener(new PlaybackListener());
         focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -86,6 +93,7 @@ public class RadioService extends Service {
         resetPlayer();   // 内部复位，不回调 onStopped（避免切台时误显示"已停止"）
         curName = name == null ? "电台" : name;
         requestFocus();
+        acquireWakeLock();
         player.setMediaItem(MediaItem.fromUri(url));
         player.prepare();
         player.play();
@@ -96,7 +104,20 @@ public class RadioService extends Service {
     private void resetPlayer() {
         if (player != null) { player.stop(); player.clearMediaItems(); }
         abandonFocus();
+        releaseWakeLock();
         stopForeground(true);
+    }
+
+    private void acquireWakeLock() {
+        if (wakeLock != null && !wakeLock.isHeld()) {
+            try { wakeLock.acquire(); } catch (Exception ignored) { }
+        }
+    }
+
+    private void releaseWakeLock() {
+        if (wakeLock != null && wakeLock.isHeld()) {
+            try { wakeLock.release(); } catch (Exception ignored) { }
+        }
     }
 
     private void stop() {
@@ -152,6 +173,7 @@ public class RadioService extends Service {
     @Override public void onDestroy() {
         if (player != null) player.release();
         abandonFocus();
+        releaseWakeLock();
         super.onDestroy();
     }
 }

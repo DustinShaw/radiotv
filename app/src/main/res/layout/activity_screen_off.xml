@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 熄屏听：全屏纯黑，仅短暫显示一行淡提示后自动隐藏；屏幕亮度由代码降到最低 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000">
+
+    <TextView
+        android:id="@+id/tvScreenOffHint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:text="@string/screen_off_hint"
+        android:textColor="#4DFFFFFF"
+        android:textSize="20sp" />
+</FrameLayout>
