@@ -3,6 +3,7 @@ package com.zhaotab.radio;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
 import android.view.KeyEvent;
 import android.view.View;
 import android.widget.Button;
@@ -36,13 +37,35 @@ public class MainActivity extends Activity implements RadioService.Callback,
     private LinearLayout filterBar;
     private HorizontalScrollView filterScroll;
     private RecyclerView rv;
+    private FrequencyDialView freqDial;
+    private VuMeterView vuMeter;
 
     private boolean musicOnly = false;      // 波段：false=全部，true=音乐台
     private String region = null;           // 地区：null=全部地区
     private List<String> regionKeys = new ArrayList<>();  // 地区栏对应原始 p（null=全部）
     private int filterIndex = 0;            // 当前焦点在筛选栏第几项
-    private Station current;
+    private Station current;                // 当前播放电台（常驻视野 + 高亮）
     private boolean resolving = false;
+    private boolean playing = false;        // 是否正在播放（驱动 VU 动画兜底）
+    private boolean realLevel = false;      // 是否收到真实电平（Visualizer 可用）
+
+    private final Handler handler = new Handler();
+    private long animTick = 0;
+    /** 无真实电平时用动画律动兜底，保证画面始终有动态视觉 */
+    private final Runnable vuAnim = new Runnable() {
+        @Override public void run() {
+            if (playing && !realLevel) {
+                double a = Math.sin(animTick * 0.7) * 0.5 + Math.sin(animTick * 1.9) * 0.3;
+                double b = Math.sin(animTick * 5.3) * 0.12;
+                float lvl = (float) (0.45 + a * 0.32 + b);
+                if (lvl < 0.08f) lvl = 0.08f;
+                if (lvl > 1f) lvl = 1f;
+                vuMeter.setLevel(lvl);
+                animTick++;
+            }
+            handler.postDelayed(this, 90);
+        }
+    };
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -53,6 +76,8 @@ public class MainActivity extends Activity implements RadioService.Callback,
         filterBar = findViewById(R.id.catBar);
         filterScroll = findViewById(R.id.filterScroll);
         rv = findViewById(R.id.rvStations);
+        freqDial = findViewById(R.id.freqDial);
+        vuMeter = findViewById(R.id.vuMeter);
 
         all = StationUpdate.loadCache(this);
         if (all.isEmpty()) all = StationStore.load(this);
@@ -67,6 +92,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
         applyFilter();
         RadioService.setCallback(this);
         tvHint.setText(HINT);
+        handler.post(vuAnim);   // VU 表动画循环（播放时才律动）
 
         // 0 设置：后台静默更新目录；失败不影响使用（有节流）
         if (StationUpdate.shouldCheck(this)) {
@@ -108,6 +134,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
         }
 
         updateFilterFocus(false);   // 重建筛选栏时不抢焦点（焦点在列表上）
+        highlightCurrentRegion();   // 重建后恢复当前播放地区的橙框标记
     }
 
     private void addFilter(String label) {
@@ -175,7 +202,12 @@ public class MainActivity extends Activity implements RadioService.Callback,
 
         String band = musicOnly ? "音乐台" : "全部";
         String area = region == null ? "全部地区" : StationStore.regionLabel(region);
-        tvNow.setText(band + " · " + area + " · " + shown.size() + " 个台");
+        // 正在播放时标题栏优先显示播放电台，保持视觉焦点；否则显示筛选摘要
+        if (playing && current != null) {
+            tvNow.setText("▶ " + current.name);
+        } else {
+            tvNow.setText(band + " · " + area + " · " + shown.size() + " 个台");
+        }
         tvHint.setText(HINT);   // 任何筛选操作都恢复正常提示（修复"已停止"残留）
     }
 
@@ -194,8 +226,45 @@ public class MainActivity extends Activity implements RadioService.Callback,
             region = index - 2 < regionKeys.size() ? regionKeys.get(index - 2) : null;
         }
         updateFilterFocus(true);    // 用户左右键切换：选中标签获得焦点并居中，明确可见
+        highlightCurrentRegion();   // 保留当前播放地区标记，避免播放台丢失视觉焦点
         applyFilter();
         rv.scrollToPosition(0);
+    }
+
+    /** 当前播放电台滚动到列表可见区域（居中），保证不失去视觉焦点 */
+    private void keepCurrentVisible() {
+        if (current == null) return;
+        int idx = shown.indexOf(current);
+        if (idx < 0) return;
+        LinearLayoutManager lm = (LinearLayoutManager) rv.getLayoutManager();
+        // smoothScrollToPositionInCenter 在部分旧 TV 上不稳，用 scrollToPositionWithOffset 居中
+        int first = lm.findFirstVisibleItemPosition();
+        int last = lm.findLastVisibleItemPosition();
+        if (idx < first || idx > last) {
+            int offset = rv.getHeight() / 2;
+            rv.post(() -> lm.scrollToPositionWithOffset(idx, offset));
+        }
+    }
+
+    /** 当前播放电台所在地区标签：保留一个专门的橙框标记，切换筛选时也不丢失 */
+    private void highlightCurrentRegion() {
+        if (current == null) return;
+        String p = current.province == null ? "" : current.province;
+        // 找到当前台对应的筛选栏索引：波段项(0/1)之后，regionKeys 从索引2开始
+        int target = -1;
+        for (int i = 0; i < regionKeys.size(); i++) {
+            String rk = regionKeys.get(i) == null ? "" : regionKeys.get(i);
+            if (rk.equals(p)) { target = i + 2; break; }
+        }
+        for (int i = 0; i < filterBar.getChildCount(); i++) {
+            View child = filterBar.getChildAt(i);
+            // 非选中项才显示播放地区橙框；选中项仍保持蓝色焦点
+            if (i == target && i != filterIndex) {
+                child.setBackgroundResource(R.drawable.cat_playing);
+            } else {
+                child.setBackgroundResource(R.drawable.cat_selector);
+            }
+        }
     }
 
     /** 熄屏听：仅在正在播放时进入，避免误触黑屏无声音 */
@@ -211,17 +280,35 @@ public class MainActivity extends Activity implements RadioService.Callback,
     @Override public void onPlayClicked(Station s) {
         current = s;
         resolving = false;
+        playing = true;
+        realLevel = false;
         tvNow.setText("正在播放：" + s.name);
+        freqDial.setFrequency(s.freq);   // 频率刻度指针（无频率自动隐藏）
+        vuMeter.reset();
+        adapter.setCurrent(s);           // 列表里当前台高亮
+        adapter.notifyDataSetChanged();
+        keepCurrentVisible();            // 当前台保持在视野内
+        highlightCurrentRegion();        // 当前台所在地区标签高亮
         RadioService.play(this, s.name, s.url);
     }
 
     @Override public void onPlaying(String name) {
+        playing = true;
         tvNow.setText("正在播放：" + name);
         tvHint.setText(HINT);        // 播放成功恢复提示，避免"已停止"残留
     }
 
     @Override public void onStopped() {
+        playing = false;
+        realLevel = false;
+        vuMeter.reset();
         tvHint.setText("已停止 · ▲▼ 选台　确定 播放");
+    }
+
+    @Override public void onLevel(float level) {
+        // 收到真实电平时以它为准，停用动画兜底
+        realLevel = true;
+        vuMeter.setLevel(level);
     }
 
     @Override public void onError(String msg) {
@@ -317,6 +404,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
     }
 
     @Override protected void onDestroy() {
+        handler.removeCallbacks(vuAnim);
         RadioService.setCallback(null);
         super.onDestroy();
     }
