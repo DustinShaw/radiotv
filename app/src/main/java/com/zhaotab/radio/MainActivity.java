@@ -317,7 +317,11 @@ public class MainActivity extends Activity implements RadioService.Callback,
 
     // ---------------- 播放 ----------------
 
-    private void playStation(Station s) {
+    private void playStation(Station s) { playStation(s, true); }
+
+    /** moveFocusToList=true：从列表/搜索发起播放时把焦点还给电台行；
+     *  false：从播放控制条发起（上一台/下一台/重试）时焦点必须留在按下的按钮上。 */
+    private void playStation(Station s, boolean moveFocusToList) {
         if (s == null) return;
         current = s;
         switching = false;
@@ -328,7 +332,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
         adapter.setPlaying(s);
         RadioService.play(this, s.name, s.url);
         keepCurrentVisible();
-        focusStation(s);
+        if (moveFocusToList) focusStation(s);
         updateUI();
     }
 
@@ -364,12 +368,12 @@ public class MainActivity extends Activity implements RadioService.Callback,
             }
         }
         int next = idx < 0 ? 0 : (idx + delta + shown.size()) % shown.size();
-        playStation(shown.get(next));
+        playStation(shown.get(next), false);   // 焦点留在「上一台/下一台」按钮上
     }
 
     private void togglePlayPause() {
         if (current == null) {
-            if (!shown.isEmpty()) playStation(shown.get(0));
+            if (!shown.isEmpty()) playStation(shown.get(0), false);
             else toast("请先选台");
         } else if (state == PlayState.PAUSED) {
             RadioService.resume(this);
@@ -377,7 +381,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
                 || state == PlayState.CONNECTING) {
             RadioService.pause(this);
         } else {
-            playStation(current);   // 失败后重试
+            playStation(current, false);   // 失败后重试，焦点留在播放按钮上
         }
     }
 
