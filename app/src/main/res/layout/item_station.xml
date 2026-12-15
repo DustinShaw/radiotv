@@ -11,6 +11,15 @@
     android:layout_marginBottom="8dp">
 
     <TextView
+        android:id="@+id/itemPlay"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textColor="#FFD166"
+        android:textSize="20sp"
+        android:textStyle="bold"
+        android:minWidth="30dp" />
+
+    <TextView
         android:id="@+id/itemName"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
@@ -22,10 +31,19 @@
         android:ellipsize="end" />
 
     <TextView
+        android:id="@+id/itemStar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textColor="#FFD166"
+        android:textSize="20sp"
+        android:minWidth="30dp"
+        android:gravity="center" />
+
+    <TextView
         android:id="@+id/itemMeta"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:textColor="#9AA5B5"
         android:textSize="16sp"
-        android:layout_marginLeft="16dp" />
+        android:layout_marginLeft="12dp" />
 </LinearLayout>

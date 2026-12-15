@@ -1,5 +1,5 @@
 <resources>
     <string name="app_name">电台随身听</string>
-    <string name="screen_off_hint">熄屏听已开启 · 按返回键点亮屏幕</string>
+    <string name="screen_off_hint">正在熄屏播放 · 按任意键返回（睡眠定时仍生效）</string>
     <string name="screen_off_label">熄屏听</string>
 </resources>

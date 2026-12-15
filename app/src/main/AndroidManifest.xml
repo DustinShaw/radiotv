@@ -32,6 +32,14 @@
             </intent-filter>
         </activity>
 
+        <!-- v2.0.0 搜索：台名关键词 + 拼音首字母 -->
+        <activity
+            android:name=".SearchActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- 熄屏听：全屏黑幕，音频由 RadioService 继续；返回键点亮退出 -->
         <activity
             android:name=".ScreenOffActivity"

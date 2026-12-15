@@ -3,8 +3,10 @@ package com.zhaotab.radio;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.widget.Button;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -18,32 +20,45 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * 横屏 TV 主界面（与原站 zhaotab.com/radio 维度一致）：
- * 顶部两个筛选维度 —— 波段（音乐台/全部）+ 地区（全部地区/中央台/各省带数量）；
- * 右侧电台列表，遥控器上下选台、确定播放；筛选栏左右切换、中心键选中。
+ * 横屏 TV 主界面 v2.0.0：
+ * 顶部状态 + 快捷入口（全部/收藏/最近/搜索/熄屏听）+ 筛选 + 播放控制条 + 电台列表 + 上下文提示。
+ * 焦点 Focus / 选中 Selected / 播放 Playing 三状态彻底分离。
  */
 public class MainActivity extends Activity implements RadioService.Callback,
         StationAdapter.Listener, StationUpdate.Callback {
 
-    private static final String HINT = "▲▼ 选台　◀▶ 切换筛选　确定 播放　菜单键/播放键 熄屏听　返回 退出";
+    private static final int MODE_ALL = 0, MODE_FAV = 1, MODE_RECENT = 2;
+    private static final int REQ_SEARCH = 7;
+    private static final long BACK_WINDOW = 2500L;
+    private static final int[] SLEEP_STEPS = {0, 15, 30, 45, 60, 90};
+
+    private static final String HINT_LIST = "▲▼ 选台　确定 播放　长按确定 收藏　左右 切类别　菜单 熄屏听";
+    private static final String HINT_FILTER = "◀▶ 切换筛选　确定 选中　▼ 进入列表";
+    private static final String HINT_QUICK = "◀▶ 切入口　确定 打开　▼ 筛选/列表";
+    private static final String HINT_PLAY = "◀▶ 切控制　确定 执行　▲▼ 离开控制条";
 
     private List<Station> all = new ArrayList<>();
     private List<Station> shown = new ArrayList<>();
     private StationAdapter adapter;
-    private TextView tvNow, tvHint;
-    private LinearLayout filterBar;
-    private HorizontalScrollView filterScroll;
+    private TextView tvNow, tvHint, tvSleep, tvPlayInfo;
+    private LinearLayout filterBar, quickBar, playBar;
+    private HorizontalScrollView filterScroll, quickScroll;
     private RecyclerView rv;
+    private Button btnPlayPause, btnStar;
 
-    private boolean musicOnly = false;      // 波段：false=全部，true=音乐台
-    private String region = null;           // 地区：null=全部地区
-    private List<String> regionKeys = new ArrayList<>();  // 地区栏对应原始 p（null=全部）
-    private int filterIndex = 1;            // 当前焦点在筛选栏第几项（1=全部，避免"音乐台"默认高亮）
-    private Station current;                // 当前播放电台（常驻视野）
-    private boolean resolving = false;
-    private boolean playing = false;
+    private int mode = MODE_ALL;
+    private boolean musicOnly = false;
+    private String region = null;
+    private List<String> regionKeys = new ArrayList<>();
+    private int filterIndex = 1;
+    private Station current;                 // 当前播放电台
+    private PlayState state = PlayState.IDLE;
+    private boolean switching = false;       // 正在自动换源（UI 状态覆盖层）
+    private int sleepMinutes = 0;
+    private long lastBackTs = 0;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -51,46 +66,108 @@ public class MainActivity extends Activity implements RadioService.Callback,
 
         tvNow = findViewById(R.id.tvNow);
         tvHint = findViewById(R.id.tvHint);
+        tvSleep = findViewById(R.id.tvSleep);
+        tvPlayInfo = findViewById(R.id.tvPlayInfo);
         filterBar = findViewById(R.id.catBar);
         filterScroll = findViewById(R.id.filterScroll);
+        quickBar = findViewById(R.id.quickBar);
+        quickScroll = findViewById(R.id.quickScroll);
+        playBar = findViewById(R.id.playBar);
         rv = findViewById(R.id.rvStations);
 
         all = StationUpdate.loadCache(this);
         if (all.isEmpty()) all = StationStore.load(this);
         StationStore.sortLikeSite(all);
 
+        // 恢复上次导航状态（只恢复界面，不自动出声）
+        musicOnly = FavoritesStore.getMusicOnly(this);
+        String savedRegion = FavoritesStore.getRegion(this);
+        region = savedRegion.length() == 0 ? null : savedRegion;
+        filterIndex = FavoritesStore.getFilterIndex(this);
+        mode = FavoritesStore.getViewMode(this);
+        sleepMinutes = FavoritesStore.getSleepMinutes(this);
+
         adapter = new StationAdapter(shown, this);
         rv.setLayoutManager(new LinearLayoutManager(this));
         rv.setAdapter(adapter);
         rv.setFocusable(true);
 
+        buildQuickBar();
+        buildPlayBar();
         buildFilterBar();
         applyFilter();
-        rv.requestFocus();  // 初始焦点给列表，避免首个标签（音乐台）因默认焦点长期高亮
-        rv.post(() -> {
-            View first = rv.getChildAt(0);
-            if (first != null) first.requestFocus();
-            syncFilterHighlight();   // 焦点在列表 → 当前筛选类别 selected 兜底高亮
-        });
-        RadioService.setCallback(this);
-        tvHint.setText(HINT);
+        restoreNav();
 
-        // 0 设置：后台静默更新目录；失败不影响使用（有节流）
-        if (StationUpdate.shouldCheck(this)) {
-            StationUpdate.checkAsync(this, this);
-        }
+        RadioService.setCallback(this);
+        RadioService.query(this);
+        getWindow().getDecorView().getViewTreeObserver()
+                .addOnGlobalFocusChangeListener(new ViewTreeObserver.OnGlobalFocusChangeListener() {
+                    @Override public void onGlobalFocusChanged(View oldFocus, View newFocus) {
+                        syncFilterHighlight();
+                        updateHint();
+                    }
+                });
+
+        if (StationUpdate.shouldCheck(this)) StationUpdate.checkAsync(this, this);
     }
 
-    /** 构建筛选栏：波段开关 + 地区（全部地区 + 中央台 + 各省，带数量），顺序/计数与原站一致 */
+    // ---------------- 构建栏位 ----------------
+
+    private Button barButton(String label, String tag, View.OnClickListener click) {
+        Button btn = new Button(this);
+        btn.setText(label);
+        btn.setTag(tag);
+        btn.setBackgroundResource(R.drawable.cat_selector);
+        btn.setTextColor(getResources().getColorStateList(R.drawable.cat_text));
+        btn.setTextSize(17f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 10, 0);
+        btn.setLayoutParams(lp);
+        btn.setOnClickListener(click);
+        return btn;
+    }
+
+    private void buildQuickBar() {
+        quickBar.removeAllViews();
+        quickBar.addView(barButton("全部电台", "quick", v -> switchMode(MODE_ALL)));
+        quickBar.addView(barButton("我的收藏", "quick", v -> switchMode(MODE_FAV)));
+        quickBar.addView(barButton("最近播放", "quick", v -> switchMode(MODE_RECENT)));
+        quickBar.addView(barButton("搜索", "quick", v ->
+                startActivityForResult(new Intent(this, SearchActivity.class), REQ_SEARCH)));
+        quickBar.addView(barButton("熄屏听", "quick", v -> enterScreenOff()));
+    }
+
+    private void buildPlayBar() {
+        playBar.removeAllViews();
+        playBar.addView(barButton("◀ 上一台", "play", v -> stepStation(-1)));
+        btnPlayPause = barButton("▶ 播放/继续", "play", v -> togglePlayPause());
+        playBar.addView(btnPlayPause);
+        playBar.addView(barButton("下一台 ▶", "play", v -> stepStation(1)));
+        btnStar = barButton("☆ 收藏", "play", v -> {
+            if (current == null) { toast("请先选台播放"); return; }
+            boolean fav = FavoritesStore.toggleFavorite(this, current);
+            adapter.setFavorites(FavoritesStore.getFavorites(this));
+            toast(fav ? "已收藏" : "已取消收藏");
+            updatePlayBar();
+        });
+        playBar.addView(btnStar);
+        playBar.addView(barButton("睡眠定时", "play", v -> cycleSleep()));
+        playBar.addView(barButton("停止", "play", v -> {
+            RadioService.stop(this);
+            toast("已停止播放");
+        }));
+        playBar.addView(tvPlayInfo);
+    }
+
+    /** 构建筛选栏：波段开关 + 地区（全部地区 + 中央台 + 各省带数量） */
     private void buildFilterBar() {
         filterBar.removeAllViews();
         regionKeys.clear();
 
-        // 波段开关：音乐台 / 全部
-        addFilter("音乐台", 0);   // index 0 -> 切换 musicOnly=true
-        addFilter("全部", 1);     // index 1 -> 切回 musicOnly=false
+        addFilter("音乐台", 0);
+        addFilter("全部", 1);
 
-        // 地区（按当前波段统计数量）
         List<Station> base = musicOnly ? musicSubset() : all;
         Map<String, Integer> counts = new LinkedHashMap<>();
         for (Station s : base) {
@@ -98,51 +175,29 @@ public class MainActivity extends Activity implements RadioService.Callback,
             Integer cnt = counts.get(p);   // 不用 Map.getOrDefault（API 24+，Android 6.0 会崩溃）
             counts.put(p, (cnt == null ? 0 : cnt) + 1);
         }
-        // 全部地区
         addRegion("全部地区", null, base.size());
-        // 按原站固定顺序
         for (String p : StationStore.REGION_ORDER) {
-            if (counts.containsKey(p)) {
-                addRegion(StationStore.regionLabel(p), p, counts.get(p));
-            }
+            if (counts.containsKey(p)) addRegion(StationStore.regionLabel(p), p, counts.get(p));
         }
-        // 其他未列入顺序的地区补在末尾
         for (Map.Entry<String, Integer> e : counts.entrySet()) {
             String p = e.getKey();
             boolean known = false;
             for (String k : StationStore.REGION_ORDER) if (k.equals(p)) { known = true; break; }
             if (!known) addRegion(StationStore.regionLabel(p), p, e.getValue());
         }
-
-        updateFilterFocus(false);   // 重建筛选栏时不抢焦点（焦点在列表上）
+        if (filterIndex >= filterBar.getChildCount()) filterIndex = filterBar.getChildCount() - 1;
+        updateFilterFocus(false);
     }
 
     private void addFilter(String label, final int index) {
-        Button btn = new Button(this);
-        btn.setText(label);
-        // 高亮唯一由焦点驱动：不设 selected，避免与焦点态叠加成多标签同时高亮
-        btn.setBackgroundResource(R.drawable.cat_selector);
-        btn.setTextColor(getResources().getColorStateList(R.drawable.cat_text));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 8, 0);
-        btn.setLayoutParams(lp);
-        btn.setOnClickListener(v -> selectFilter(index));  // 触摸点击也走同一路径，焦点=选中=高亮
+        Button btn = barButton(label, "filter", v -> selectFilter(index));
         filterBar.addView(btn);
     }
 
     private void addRegion(String label, final String p, int count) {
-        Button btn = new Button(this);
-        btn.setText(label + " " + count);
-        btn.setBackgroundResource(R.drawable.cat_selector);
-        btn.setTextColor(getResources().getColorStateList(R.drawable.cat_text));
-        btn.setTag(p);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 8, 0);
-        btn.setLayoutParams(lp);
-        final int index = filterBar.getChildCount();
-        btn.setOnClickListener(v -> selectFilter(index));
+        Button btn = barButton(label + " " + count, "filter", null);
+        btn.setTag("filter");
+        btn.setOnClickListener(v -> selectFilter(filterBar.indexOfChild(btn)));
         filterBar.addView(btn);
         regionKeys.add(p);
     }
@@ -154,139 +209,225 @@ public class MainActivity extends Activity implements RadioService.Callback,
     }
 
     private void updateFilterFocus(final boolean grabFocus) {
-        // 布局完成后再判断可见性与焦点，避免坐标系未就绪
-        filterBar.post(new Runnable() {
-            @Override public void run() {
-                View cur = filterBar.getChildAt(filterIndex);
-                if (cur == null) return;
-                if (grabFocus) cur.requestFocus();
-                // 仅当标签不在可视范围内时，做最小滚动让它露出；在范围内就不动（不刻意居中）
-                int left = cur.getLeft(), right = cur.getRight();
-                int sLeft = filterScroll.getScrollX(), sRight = sLeft + filterScroll.getWidth();
-                if (left < sLeft) filterScroll.scrollTo(left, 0);
-                else if (right > sRight) filterScroll.scrollTo(right - filterScroll.getWidth(), 0);
-                syncFilterHighlight();
-            }
+        filterBar.post(() -> {
+            View cur = filterBar.getChildAt(filterIndex);
+            if (cur == null) return;
+            if (grabFocus) cur.requestFocus();
+            // 仅在标签不可见时做最小滚动让它露出，不刻意居中
+            int left = cur.getLeft(), right = cur.getRight();
+            int sLeft = filterScroll.getScrollX(), sRight = sLeft + filterScroll.getWidth();
+            if (left < sLeft) filterScroll.scrollTo(left, 0);
+            else if (right > sRight) filterScroll.scrollTo(right - filterScroll.getWidth(), 0);
+            syncFilterHighlight();
         });
     }
 
-    /** 高亮互斥同步：
-     *  焦点在标签栏 → 只有焦点标签高亮（state_focused 蓝底+描边），清掉所有 selected；
-     *  焦点在列表   → 当前筛选类别标签以 selected 蓝底兜底，用户始终知道在哪个类别。
-     *  两种状态互斥，标签栏任何时刻最多一个高亮。 */
+    /** 焦点在标签栏 → 只有焦点标签高亮；焦点在列表 → 当前筛选类别 selected 兜底高亮 */
     private void syncFilterHighlight() {
-        for (int i = 0; i < filterBar.getChildCount(); i++) {
-            filterBar.getChildAt(i).setSelected(false);
-        }
+        if (mode != MODE_ALL) return;
+        for (int i = 0; i < filterBar.getChildCount(); i++) filterBar.getChildAt(i).setSelected(false);
         View f = getCurrentFocus();
-        if (f != null && f.getParent() == filterBar) return;  // 焦点在标签栏，由 focused 态高亮
+        if (f != null && f.getParent() == filterBar) return;
         if (filterIndex >= 0 && filterIndex < filterBar.getChildCount()) {
             filterBar.getChildAt(filterIndex).setSelected(true);
         }
     }
 
-    /** 应用筛选：波段 + 地区（与原站 Yt(t,e) 逻辑一致） */
+    // ---------------- 数据 / 模式 ----------------
+
     private void applyFilter() {
         shown.clear();
-        List<Station> base = musicOnly ? musicSubset() : all;
-        for (Station s : base) {
-            if (region == null || region.equals(s.province)) shown.add(s);
+        if (mode == MODE_ALL) {
+            List<Station> base = musicOnly ? musicSubset() : all;
+            for (Station s : base) if (region == null || region.equals(s.province)) shown.add(s);
+        } else if (mode == MODE_FAV) {
+            shown.addAll(FavoritesStore.resolve(this, all, FavoritesStore.getFavoriteKeys(this)));
+        } else {
+            shown.addAll(FavoritesStore.resolve(this, all, FavoritesStore.getRecents(this)));
         }
         adapter.notifyDataSetChanged();
-
-        String band = musicOnly ? "音乐台" : "全部";
-        String area = region == null ? "全部地区" : StationStore.regionLabel(region);
-        // 正在播放时标题栏优先显示播放电台；否则显示筛选摘要
-        if (playing && current != null) {
-            tvNow.setText("正在播放：" + current.name);
-        } else {
-            tvNow.setText(band + " · " + area + " · " + shown.size() + " 个台");
-        }
-        tvHint.setText(HINT);   // 任何筛选操作都恢复正常提示（修复"已停止"残留）
+        adapter.setPlaying(current);
+        filterScroll.setVisibility(mode == MODE_ALL ? View.VISIBLE : View.GONE);
+        updateUI();
     }
 
-    /** 筛选栏第 index 项被确定：前两项切波段，其余切地区 */
+    private void switchMode(int newMode) {
+        if (newMode == mode) return;
+        saveNav();
+        mode = newMode;
+        FavoritesStore.setViewMode(this, mode);
+        applyFilter();
+        rv.scrollToPosition(0);
+        rv.post(() -> {
+            View first = rv.getChildAt(0);
+            if (first != null) first.requestFocus();
+        });
+        toast(newMode == MODE_FAV ? "我的收藏" : newMode == MODE_RECENT ? "最近播放" : "全部电台");
+    }
+
     private void selectFilter(int index) {
         filterIndex = index;
         if (index == 0 || index == 1) {
-            boolean newMusic = (index == 0);
-            boolean bandChanged = newMusic != musicOnly;
+            boolean newMusic = index == 0;
+            boolean changed = newMusic != musicOnly;
             musicOnly = newMusic;
-            if (bandChanged) {
-                buildFilterBar();          // 音乐台模式地区数量随波段变化，重建
-                filterIndex = index;
-            }
+            if (changed) { buildFilterBar(); filterIndex = index; }
         } else {
             region = index - 2 < regionKeys.size() ? regionKeys.get(index - 2) : null;
         }
-        updateFilterFocus(true);    // 用户切换：焦点落到选中标签并居中，唯一高亮
+        updateFilterFocus(true);
         applyFilter();
         rv.scrollToPosition(0);
     }
 
-    /** 当前播放电台：仅当不在屏幕范围内时才最小滚动露出；在范围内不动、不居中 */
-    private void keepCurrentVisible() {
-        if (current == null) return;
-        int idx = shown.indexOf(current);
-        if (idx < 0) return;
-        LinearLayoutManager lm = (LinearLayoutManager) rv.getLayoutManager();
-        int first = lm.findFirstVisibleItemPosition();
-        int last = lm.findLastVisibleItemPosition();
-        // scrollToPosition 只做最小滚动让它露出，不会居中；在范围内则不调用
-        rv.post(() -> rv.scrollToPosition(idx));
+    /** 恢复上次的列表位置与焦点电台（不自动播放） */
+    private void restoreNav() {
+        String focusKey = FavoritesStore.getFocusId(this);
+        int target = -1;
+        if (focusKey.length() > 0) {
+            for (int i = 0; i < shown.size(); i++) {
+                if (focusKey.equals(FavoritesStore.keyOf(shown.get(i)))) { target = i; break; }
+            }
+        }
+        if (target < 0) target = Math.min(FavoritesStore.getScrollPos(this), shown.size() - 1);
+        final int idx = Math.max(target, 0);
+        rv.post(() -> {
+            rv.scrollToPosition(idx);
+            rv.post(() -> {
+                View child = rv.findViewWithTag(FavoritesStore.getFocusId(this));
+                if (child != null) child.requestFocus();
+                else {
+                    View first = rv.getChildAt(0);
+                    if (first != null) first.requestFocus();
+                }
+                syncFilterHighlight();
+            });
+        });
     }
 
-    /** 熄屏听：仅在正在播放时进入，避免误触黑屏无声音 */
+    private void saveNav() {
+        int pos = 0;
+        String focusKey = "";
+        View f = getCurrentFocus();
+        if (f != null && f.getParent() == rv && f.getTag() instanceof String) focusKey = (String) f.getTag();
+        LinearLayoutManager lm = (LinearLayoutManager) rv.getLayoutManager();
+        if (lm != null) pos = Math.max(lm.findFirstVisibleItemPosition(), 0);
+        FavoritesStore.saveNav(this, musicOnly, region, filterIndex, pos, focusKey);
+    }
+
+    // ---------------- 播放 ----------------
+
+    private void playStation(Station s) {
+        if (s == null) return;
+        current = s;
+        switching = false;
+        FavoritesStore.addRecent(this, s);
+        FavoritesStore.setViewMode(this, mode);
+        Set<String> fav = FavoritesStore.getFavorites(this);
+        adapter.setFavorites(fav);
+        adapter.setPlaying(s);
+        RadioService.play(this, s.name, s.url);
+        keepCurrentVisible();
+        updateUI();
+    }
+
+    /** 当前播放台仅在不可见时最小滚动露出 */
+    private void keepCurrentVisible() {
+        if (current == null) return;
+        String key = FavoritesStore.keyOf(current);
+        int idx = -1;
+        for (int i = 0; i < shown.size(); i++) {
+            if (key.equals(FavoritesStore.keyOf(shown.get(i)))) { idx = i; break; }
+        }
+        if (idx >= 0) rv.post(() -> rv.scrollToPosition(idx));
+    }
+
+    private void stepStation(int delta) {
+        if (shown.isEmpty()) { toast("列表为空"); return; }
+        int idx = -1;
+        if (current != null) {
+            String key = FavoritesStore.keyOf(current);
+            for (int i = 0; i < shown.size(); i++) {
+                if (key.equals(FavoritesStore.keyOf(shown.get(i)))) { idx = i; break; }
+            }
+        }
+        int next = idx < 0 ? 0 : (idx + delta + shown.size()) % shown.size();
+        playStation(shown.get(next));
+    }
+
+    private void togglePlayPause() {
+        if (current == null) {
+            if (!shown.isEmpty()) playStation(shown.get(0));
+            else toast("请先选台");
+        } else if (state == PlayState.PAUSED) {
+            RadioService.resume(this);
+        } else if (state == PlayState.PLAYING || state == PlayState.BUFFERING
+                || state == PlayState.CONNECTING) {
+            RadioService.pause(this);
+        } else {
+            playStation(current);   // 失败后重试
+        }
+    }
+
+    private void cycleSleep() {
+        int next = 0;
+        for (int m : SLEEP_STEPS) if (m > sleepMinutes) { next = m; break; }
+        RadioService.sleep(this, next);
+        sleepMinutes = next;
+        toast(next == 0 ? "已取消睡眠定时" : "睡眠定时 " + next + " 分钟");
+        updateUI();
+    }
+
     private void enterScreenOff() {
         if (current == null) {
-            Toast.makeText(this, "请先选台播放，再按熄屏听", Toast.LENGTH_SHORT).show();
+            toast("请先选台播放，再按熄屏听");
             return;
         }
         startActivity(new Intent(this, ScreenOffActivity.class));
         overridePendingTransition(0, 0);
     }
 
-    @Override public void onPlayClicked(Station s) {
-        current = s;
-        resolving = false;
-        playing = true;
-        tvNow.setText("正在播放：" + s.name);
-        keepCurrentVisible();            // 当前台滚动到视野内
-        rv.post(this::syncFilterHighlight);  // 播放后焦点在列表：筛选类别保持高亮
-        RadioService.play(this, s.name, s.url);
-    }
-
-    @Override public void onPlaying(String name) {
-        playing = true;
-        tvNow.setText("正在播放：" + name);
-        tvHint.setText(HINT);        // 播放成功恢复提示，避免"已停止"残留
-    }
-
-    @Override public void onStopped() {
-        playing = false;
-        tvHint.setText("已停止 · ▲▼ 选台　确定 播放");
-    }
-
-    @Override public void onError(String msg) {
-        tvNow.setText(current != null ? current.name + " 信号中断，正在换源…" : msg);
-        if (current != null && !resolving) {
-            resolving = true;
-            StationUpdate.resolveUrlAsync(current.name, new StationUpdate.UrlCallback() {
-                @Override public void onUrl(String newUrl) {
-                    if (newUrl != null && !newUrl.equals(current.url)) {
-                        current = new Station(current.id, current.name, newUrl,
-                                newUrl.contains(".m3u8"), current.province,
-                                current.category, current.freq);
-                        RadioService.play(MainActivity.this, current.name, current.url);
-                        tvNow.setText("已换源：" + current.name);
-                    } else {
-                        tvNow.setText("换源失败，请 ▲▼ 选其他台");
-                    }
-                    resolving = false;
+    private void tryResolveSource() {
+        if (current == null || switching) return;
+        switching = true;
+        updateUI();
+        Station target = current;
+        StationUpdate.resolveUrlAsync(target.name, new StationUpdate.UrlCallback() {
+            @Override public void onUrl(String newUrl) {
+                switching = false;
+                if (newUrl != null && !newUrl.equals(target.url)) {
+                    current = new Station(target.id, target.name, newUrl,
+                            newUrl.contains(".m3u8"), target.province, target.category, target.freq);
+                    adapter.setPlaying(current);
+                    RadioService.play(MainActivity.this, current.name, current.url);
+                    toast("已切换备用音源");
+                } else {
+                    toast("换源失败 · 请上下键换台");
+                    state = PlayState.FAILED;
                 }
-            });
-        }
+                updateUI();
+            }
+        });
     }
+
+    // ---------------- 回调与 UI ----------------
+
+    @Override public void onPlayClicked(Station s) { playStation(s); }
+
+    @Override public void onFavoriteClicked(Station s) {
+        boolean fav = FavoritesStore.toggleFavorite(this, s);
+        adapter.setFavorites(FavoritesStore.getFavorites(this));
+        toast(fav ? "已收藏：" + s.name : "已取消收藏：" + s.name);
+        updatePlayBar();
+    }
+
+    @Override public void onState(PlayState st, String name, String detail) {
+        state = st;
+        if (st == PlayState.FAILED && current != null) tryResolveSource();
+        updateUI();
+    }
+
+    @Override public void onSleepTick(int minutes) { sleepMinutes = minutes; updateUI(); }
 
     @Override public void onResult(List<Station> data, String source, boolean fromNetwork) {
         if (fromNetwork && data.size() >= 100) {
@@ -295,76 +436,154 @@ public class MainActivity extends Activity implements RadioService.Callback,
             buildFilterBar();
             filterIndex = Math.min(filterIndex, filterBar.getChildCount() - 1);
             applyFilter();
-            Toast.makeText(this, "目录已更新 · " + data.size() + " 个台", Toast.LENGTH_SHORT).show();
+            toast("目录已更新 · " + data.size() + " 个台");
         }
     }
 
+    @Override protected void onActivityResult(int req, int result, Intent data) {
+        super.onActivityResult(req, result, data);
+        if (req == REQ_SEARCH && result == RESULT_OK && data != null) {
+            String key = data.getStringExtra("station_key");
+            Station s = FavoritesStore.find(all, key);
+            if (s != null) {
+                switchMode(MODE_ALL);
+                playStation(s);
+                keepCurrentVisible();
+            }
+        }
+    }
+
+    private void updateUI() {
+        String s = state == PlayState.FAILED && switching ? "正在换源" : state.label;
+        tvNow.setText(current == null || state == PlayState.IDLE
+                ? "电台随身听　·　选择电台开始收听"
+                : "电台随身听　·　" + s + "：" + current.name);
+        tvSleep.setText(sleepMinutes > 0 ? "睡眠 " + sleepMinutes + " 分钟" : "");
+        updatePlayBar();
+        updateHint();
+    }
+
+    private void updatePlayBar() {
+        if (current == null || state == PlayState.IDLE) {
+            tvPlayInfo.setText("未播放 · 选择电台开始收听");
+        } else {
+            String detail = state == PlayState.FAILED && switching ? "正在尝试备用音源" : state.label;
+            tvPlayInfo.setText("▶ " + current.name + " · " + detail);
+        }
+        if (btnPlayPause != null) {
+            btnPlayPause.setText(state == PlayState.PLAYING ? "⏸ 暂停"
+                    : state == PlayState.PAUSED ? "▶ 继续" : "▶ 播放/重试");
+        }
+        if (btnStar != null) {
+            btnStar.setText(current != null && FavoritesStore.isFavorite(this, current)
+                    ? "★ 已收藏" : "☆ 收藏");
+        }
+    }
+
+    private void updateHint() {
+        if (tvHint == null) return;
+        View f = getCurrentFocus();
+        if (f != null && f.getParent() == filterBar) tvHint.setText(HINT_FILTER);
+        else if (f != null && f.getParent() == quickBar) tvHint.setText(HINT_QUICK);
+        else if (f != null && f.getParent() == playBar) tvHint.setText(HINT_PLAY);
+        else tvHint.setText(HINT_LIST);
+    }
+
+    private void toast(String msg) { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show(); }
+
+    // ---------------- 遥控器 ----------------
+
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (mode != MODE_ALL) { switchMode(MODE_ALL); return true; }
+            if (current != null && state != PlayState.IDLE) {
+                long now = SystemClock.elapsedRealtime();
+                if (now - lastBackTs > BACK_WINDOW) {
+                    lastBackTs = now;
+                    toast("再按一次返回将停止播放并退出");
+                } else {
+                    RadioService.stop(this);
+                    finish();
+                }
+                return true;
+            }
             RadioService.stop(this);
             finish();
             return true;
         }
 
-        // 熄屏听快捷键：任意焦点位置直达（列表几百项，方向键几乎无法滚到底部按钮）
-        // 覆盖常见 TV 遥控器：菜单键 / 播放暂停键 / 红色键
-        if (keyCode == KeyEvent.KEYCODE_MENU
-                || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-                || keyCode == KeyEvent.KEYCODE_PROG_RED) {
-            enterScreenOff();
+        if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_PROG_RED) {
+            enterScreenOff(); return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) { togglePlayPause(); return true; }
+        if (keyCode == KeyEvent.KEYCODE_SEARCH) {
+            startActivityForResult(new Intent(this, SearchActivity.class), REQ_SEARCH);
             return true;
         }
 
         View focus = getCurrentFocus();
+        boolean inFilter = focus != null && focus.getParent() == filterBar;
+        boolean inQuick = focus != null && focus.getParent() == quickBar;
+        boolean inPlay = focus != null && focus.getParent() == playBar;
+        boolean inList = focus != null && focus.getParent() == rv;
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-            // 左右键用于切筛选项（与原站横向筛选一致）
+            // 左右键只在筛选栏/列表里切换类别；按钮条交给系统焦点导航
+            if (inQuick || inPlay) return super.onKeyDown(keyCode, event);
             int delta = keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1;
             int next = filterIndex + delta;
             if (next < 0) next = 0;
             if (next >= filterBar.getChildCount()) next = filterBar.getChildCount() - 1;
-            selectFilter(next);
+            if (mode == MODE_ALL) selectFilter(next);
             return true;
         }
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            // 列表上移到顶后，焦点回到筛选栏
-            if (focus != null && focus.getParent() == rv) {
+            if (inList) {
                 int first = ((LinearLayoutManager) rv.getLayoutManager()).findFirstVisibleItemPosition();
                 if (first <= 0) {
-                    filterBar.getChildAt(filterIndex).requestFocus();
-                    filterBar.post(this::syncFilterHighlight);  // 焦点回标签栏：清 selected，focused 高亮
-                    return true;
+                    View target = mode == MODE_ALL && filterBar.getChildAt(filterIndex) != null
+                            ? filterBar.getChildAt(filterIndex) : quickBar.getChildAt(0);
+                    if (target != null) { target.requestFocus(); return true; }
                 }
+            } else if (inPlay) {
+                View target = mode == MODE_ALL && filterBar.getChildAt(filterIndex) != null
+                        ? filterBar.getChildAt(filterIndex) : quickBar.getChildAt(0);
+                if (target != null) { target.requestFocus(); return true; }
             }
             return super.onKeyDown(keyCode, event);
         }
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-            // 从筛选栏下到列表
-            if (focus != null && focus.getParent() == filterBar) {
-                View child = rv.getChildAt(0);
-                if (child != null) {
-                    child.requestFocus();
-                    rv.post(this::syncFilterHighlight);  // 焦点回列表：筛选类别 selected 兜底高亮
-                    return true;
-                }
+            if (inFilter || inQuick) {
+                View target = mode == MODE_ALL && filterBar.getChildAt(filterIndex) != null
+                        && inQuick ? filterBar.getChildAt(filterIndex) : playBar.getChildAt(0);
+                if (inFilter) target = rv.getChildAt(0);
+                if (target != null) { target.requestFocus(); return true; }
             }
             return super.onKeyDown(keyCode, event);
         }
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
-            // 焦点在筛选栏：确定选中该项
-            if (focus != null && focus.getParent() == filterBar) {
-                selectFilter(filterIndex);
-                return true;
-            }
-            // 焦点在列表项：由 item 的 onClick 处理播放
+            if (inFilter) { selectFilter(filterIndex); return true; }
         }
         return super.onKeyDown(keyCode, event);
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        RadioService.setCallback(this);
+        RadioService.query(this);
+        updateUI();
+    }
+
+    @Override protected void onPause() {
+        saveNav();
+        super.onPause();
+    }
+
     @Override protected void onDestroy() {
+        saveNav();
         RadioService.setCallback(null);
         super.onDestroy();
     }
