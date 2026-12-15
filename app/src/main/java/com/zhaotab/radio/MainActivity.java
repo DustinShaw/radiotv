@@ -66,6 +66,8 @@ public class MainActivity extends Activity implements RadioService.Callback,
 
         buildFilterBar();
         applyFilter();
+        rv.requestFocus();  // 初始焦点给列表，避免首个标签（音乐台）因默认焦点长期高亮
+        rv.post(() -> { View first = rv.getChildAt(0); if (first != null) first.requestFocus(); });
         RadioService.setCallback(this);
         tvHint.setText(HINT);
 
