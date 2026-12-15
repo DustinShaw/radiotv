@@ -487,7 +487,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
             tvPlayInfo.setText("▶ " + current.name + " · " + detail);
         }
         if (btnPlayPause != null) {
-            btnPlayPause.setText(state == PlayState.PLAYING ? "⏸ 暂停"
+            btnPlayPause.setText(state == PlayState.PLAYING ? "暂停"
                     : state == PlayState.PAUSED ? "▶ 继续" : "▶ 播放/重试");
         }
         if (btnStar != null) {
