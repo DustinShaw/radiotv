@@ -83,8 +83,8 @@ public class MainActivity extends Activity implements RadioService.Callback,
         regionKeys.clear();
 
         // 波段开关：音乐台 / 全部
-        addFilter("音乐台");   // index 0 -> 切换 musicOnly=true
-        addFilter("全部");     // index 1 -> 切回 musicOnly=false
+        addFilter("音乐台", 0);   // index 0 -> 切换 musicOnly=true
+        addFilter("全部", 1);     // index 1 -> 切回 musicOnly=false
 
         // 地区（按当前波段统计数量）
         List<Station> base = musicOnly ? musicSubset() : all;
@@ -113,20 +113,21 @@ public class MainActivity extends Activity implements RadioService.Callback,
         updateFilterFocus(false);   // 重建筛选栏时不抢焦点（焦点在列表上）
     }
 
-    private void addFilter(String label) {
+    private void addFilter(String label, final int index) {
         Button btn = new Button(this);
         btn.setText(label);
-        // 可聚焦：遥控器焦点落到标签上，HorizontalScrollView 自动跟随，不会滚出视野
+        // 高亮唯一由焦点驱动：不设 selected，避免与焦点态叠加成多标签同时高亮
         btn.setBackgroundResource(R.drawable.cat_selector);
         btn.setTextColor(getResources().getColorStateList(R.drawable.cat_text));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, 0, 8, 0);
         btn.setLayoutParams(lp);
+        btn.setOnClickListener(v -> selectFilter(index));  // 触摸点击也走同一路径，焦点=选中=高亮
         filterBar.addView(btn);
     }
 
-    private void addRegion(String label, String p, int count) {
+    private void addRegion(String label, final String p, int count) {
         Button btn = new Button(this);
         btn.setText(label + " " + count);
         btn.setBackgroundResource(R.drawable.cat_selector);
@@ -136,6 +137,8 @@ public class MainActivity extends Activity implements RadioService.Callback,
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, 0, 8, 0);
         btn.setLayoutParams(lp);
+        final int index = filterBar.getChildCount();
+        btn.setOnClickListener(v -> selectFilter(index));
         filterBar.addView(btn);
         regionKeys.add(p);
     }
@@ -147,9 +150,8 @@ public class MainActivity extends Activity implements RadioService.Callback,
     }
 
     private void updateFilterFocus(final boolean grabFocus) {
-        for (int i = 0; i < filterBar.getChildCount(); i++) {
-            filterBar.getChildAt(i).setSelected(i == filterIndex);
-        }
+        // 互斥：不再 setSelected（selected 蓝底会与焦点蓝底叠加成多标签高亮）。
+        // 高亮唯一来源是真实焦点 state_focused，选中与高亮恒为同一项。
         // 布局完成后再取坐标：让选中项居中显示，且（用户主动切换时）获得真实焦点
         // 焦点态有蓝底+描边，遥控器一眼可见，不会被滚出视野
         filterBar.post(new Runnable() {
@@ -201,8 +203,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
         } else {
             region = index - 2 < regionKeys.size() ? regionKeys.get(index - 2) : null;
         }
-        updateFilterFocus(true);    // 用户左右键切换：选中标签获得焦点并居中，明确可见
-        highlightCurrentRegion();   // 保留当前播放地区标记，避免播放台丢失视觉焦点
+        updateFilterFocus(true);    // 用户切换：焦点落到选中标签并居中，唯一高亮
         applyFilter();
         rv.scrollToPosition(0);
     }
@@ -222,27 +223,6 @@ public class MainActivity extends Activity implements RadioService.Callback,
         }
     }
 
-    /** 当前播放电台所在地区标签：保留一个专门的橙框标记，切换筛选时也不丢失 */
-    private void highlightCurrentRegion() {
-        if (current == null) return;
-        String p = current.province == null ? "" : current.province;
-        // 找到当前台对应的筛选栏索引：波段项(0/1)之后，regionKeys 从索引2开始
-        int target = -1;
-        for (int i = 0; i < regionKeys.size(); i++) {
-            String rk = regionKeys.get(i) == null ? "" : regionKeys.get(i);
-            if (rk.equals(p)) { target = i + 2; break; }
-        }
-        for (int i = 0; i < filterBar.getChildCount(); i++) {
-            View child = filterBar.getChildAt(i);
-            // 非选中项才显示播放地区橙框；选中项仍保持蓝色焦点
-            if (i == target && i != filterIndex) {
-                child.setBackgroundResource(R.drawable.cat_playing);
-            } else {
-                child.setBackgroundResource(R.drawable.cat_selector);
-            }
-        }
-    }
-
     /** 熄屏听：仅在正在播放时进入，避免误触黑屏无声音 */
     private void enterScreenOff() {
         if (current == null) {
@@ -258,8 +238,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
         resolving = false;
         playing = true;
         tvNow.setText("正在播放：" + s.name);
-        keepCurrentVisible();            // 当前台保持在视野内（不改样式）
-        highlightCurrentRegion();        // 当前台所在地区标签高亮
+        keepCurrentVisible();            // 当前台滚动到视野内
         RadioService.play(this, s.name, s.url);
     }
 
