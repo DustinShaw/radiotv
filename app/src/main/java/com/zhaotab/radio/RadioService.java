@@ -76,16 +76,17 @@ public class RadioService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent == null || intent.getAction() == null) return START_STICKY;
+        if (intent == null || intent.getAction() == null) return START_NOT_STICKY;
         switch (intent.getAction()) {
             case "PLAY":
                 start(intent.getStringExtra("name"), intent.getStringExtra("url"));
                 break;
             case "STOP":
                 stop();
+                stopSelf();   // 退出时彻底结束服务，避免空转残留
                 break;
         }
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     private void start(String name, String url) {
