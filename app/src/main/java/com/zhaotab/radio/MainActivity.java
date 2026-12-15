@@ -37,7 +37,6 @@ public class MainActivity extends Activity implements RadioService.Callback,
     private LinearLayout filterBar;
     private HorizontalScrollView filterScroll;
     private RecyclerView rv;
-    private FrequencyDialView freqDial;
     private VuMeterView vuMeter;
 
     private boolean musicOnly = false;      // 波段：false=全部，true=音乐台
@@ -76,7 +75,6 @@ public class MainActivity extends Activity implements RadioService.Callback,
         filterBar = findViewById(R.id.catBar);
         filterScroll = findViewById(R.id.filterScroll);
         rv = findViewById(R.id.rvStations);
-        freqDial = findViewById(R.id.freqDial);
         vuMeter = findViewById(R.id.vuMeter);
 
         all = StationUpdate.loadCache(this);
@@ -283,7 +281,6 @@ public class MainActivity extends Activity implements RadioService.Callback,
         playing = true;
         realLevel = false;
         tvNow.setText("正在播放：" + s.name);
-        freqDial.setFrequency(s.freq);   // 频率刻度指针（无频率自动隐藏）
         vuMeter.reset();
         adapter.setCurrent(s);           // 列表里当前台高亮
         adapter.notifyDataSetChanged();
