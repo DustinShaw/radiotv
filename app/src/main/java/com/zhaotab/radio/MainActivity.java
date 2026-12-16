@@ -586,6 +586,27 @@ public class MainActivity extends Activity implements RadioService.Callback,
         });
     }
 
+    /** 行内左右移动：到边界就停在边界，避免系统默认焦点导航跳到相邻行 */
+    private void moveFocusInRow(LinearLayout row, int delta) {
+        List<View> items = new ArrayList<>();
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View v = row.getChildAt(i);
+            if (v.isFocusable()) items.add(v);
+        }
+        if (items.isEmpty()) return;
+        int cur = items.indexOf(getCurrentFocus());
+        int next;
+        if (cur < 0) next = delta > 0 ? 0 : items.size() - 1;
+        else {
+            next = cur + delta;
+            if (next < 0) next = 0;
+            if (next >= items.size()) next = items.size() - 1;
+        }
+        View target = items.get(next);
+        if (row == quickBar && target instanceof Button) focusQuickButton((Button) target);
+        else target.requestFocus();
+    }
+
     /** 在事件分发层拦截筛选栏确定键：Button 会先消费按键，Activity.onKeyDown 收不到 */
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
@@ -657,13 +678,15 @@ public class MainActivity extends Activity implements RadioService.Callback,
         boolean inList = focus != null && inside(focus, rv);
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-            // 左右键只在筛选栏切换类别；列表行内无横向目标，忽略，避免 selectFilter 把列表拉回首行
-            if (inQuick || inPlay) return super.onKeyDown(keyCode, event);
-            if (!inFilter) return true;
             int delta = keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1;
+            // 快捷栏/控制条：行内自行移动，边界停住，不交给系统（否则会跨行）
+            if (inQuick || inPlay) { moveFocusInRow(inQuick ? quickBar : playBar, delta); return true; }
+            // 列表行内无横向目标，忽略，避免 selectFilter 把列表拉回首行
+            if (!inFilter) return true;
             int next = filterIndex + delta;
             if (next < 0) next = 0;
             if (next >= filterBar.getChildCount()) next = filterBar.getChildCount() - 1;
+            if (next == filterIndex) return true;  // 边界不动，避免无谓刷新列表
             if (mode == MODE_ALL) selectFilter(next, false);  // 焦点已在筛选栏，不异步抢回
             return true;
         }
