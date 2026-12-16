@@ -556,20 +556,28 @@ public class MainActivity extends Activity implements RadioService.Callback,
 
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            // 播放中返回逐级上移：列表/控制条 → 筛选栏 → 顶层来源按钮 → 二次确认退出
+            // 播放中返回按焦点层级逐级上移：列表 → 控制条 → 筛选栏 → 顶层来源按钮 → 二次确认退出
             if (current != null && state != PlayState.IDLE) {
                 Button source = playFromMode >= 0 && playFromMode < quickModeBtns.length
                         ? quickModeBtns[playFromMode] : null;
                 if (source == null) source = quickModeBtns[MODE_ALL];
                 View f = getCurrentFocus();
                 if (f != source) {
-                    boolean inFilter = f != null && (inside(f, filterBar) || f == filterScroll);
-                    // 全部电台模式有筛选栏：焦点不在筛选栏时先回筛选栏当前标签
-                    if (mode == MODE_ALL && filterScroll.getVisibility() == View.VISIBLE && !inFilter) {
-                        updateFilterFocus(true);
-                    } else {
-                        focusQuickButton(source);
+                    if (f != null && inside(f, rv)) {
+                        // ④列表 → ③控制条「◀ 上一台」
+                        View target = playBar.getChildAt(0);
+                        if (target != null) { target.requestFocus(); return true; }
+                    } else if (f != null && inside(f, playBar)) {
+                        // ③控制条 → ②筛选栏；收藏/最近无筛选栏则直接回①
+                        if (mode == MODE_ALL && filterScroll.getVisibility() == View.VISIBLE) {
+                            updateFilterFocus(true);
+                        } else {
+                            focusQuickButton(source);
+                        }
+                        return true;
                     }
+                    // ②筛选栏或快捷栏其它按钮 → ①来源按钮
+                    focusQuickButton(source);
                     return true;
                 }
                 long now = SystemClock.elapsedRealtime();
@@ -614,33 +622,51 @@ public class MainActivity extends Activity implements RadioService.Callback,
             return true;
         }
 
+        // 上下键线性链（与视觉行序一致）：①快捷栏 ⇄ ②筛选栏 ⇄ ③控制条 ⇄ ④列表
+        // 收藏/最近模式无筛选栏：① ⇄ ③ ⇄ ④
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
             if (inList) {
+                // ④列表上移：列表未到顶仍交给列表滚动，到顶才跨到③控制条
                 int first = ((LinearLayoutManager) rv.getLayoutManager()).findFirstVisibleItemPosition();
                 if (first <= 0) {
-                    View target = mode == MODE_ALL && filterBar.getChildAt(filterIndex) != null
-                            ? filterBar.getChildAt(filterIndex) : quickBar.getChildAt(0);
+                    View target = playBar.getChildAt(0);
                     if (target != null) { target.requestFocus(); return true; }
                 }
-            } else if (inFilter) {
-                View target = quickBar.getChildAt(quickBar.getChildCount() - 1);
-                if (target != null) { target.requestFocus(); return true; }
             } else if (inPlay) {
-                View target = mode == MODE_ALL && filterBar.getChildAt(filterIndex) != null
-                        ? filterBar.getChildAt(filterIndex) : quickBar.getChildAt(0);
-                if (target != null) { target.requestFocus(); return true; }
+                // ③控制条上移 → ②筛选栏（无筛选栏则回①快捷栏来源按钮）
+                if (mode == MODE_ALL && filterScroll.getVisibility() == View.VISIBLE) {
+                    updateFilterFocus(true);
+                } else {
+                    Button source = playFromMode >= 0 && playFromMode < quickModeBtns.length
+                            ? quickModeBtns[playFromMode] : quickModeBtns[MODE_ALL];
+                    focusQuickButton(source != null ? source : quickModeBtns[MODE_ALL]);
+                }
+                return true;
+            } else if (inFilter) {
+                // ②筛选栏上移 → ①快捷栏「全部电台」
+                focusQuickButton(quickModeBtns[MODE_ALL]);
+                return true;
             }
             return super.onKeyDown(keyCode, event);
         }
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-            if (inFilter) {
-                View target = rv.getChildAt(0);
-                if (target != null) { target.requestFocus(); return true; }
-            } else if (inQuick) {
+            if (inQuick) {
+                // ①快捷栏下移 → ②筛选栏（无筛选栏则到③控制条）
+                if (mode == MODE_ALL && filterScroll.getVisibility() == View.VISIBLE) {
+                    updateFilterFocus(true);
+                } else {
+                    View target = playBar.getChildAt(0);
+                    if (target != null) { target.requestFocus(); return true; }
+                }
+                return true;
+            } else if (inFilter) {
+                // ②筛选栏下移 → ③控制条「◀ 上一台」
                 View target = playBar.getChildAt(0);
                 if (target != null) { target.requestFocus(); return true; }
+                return true;
             } else if (inPlay) {
+                // ③控制条下移 → ④列表
                 View target = rv.getChildAt(0);
                 if (target != null) { target.requestFocus(); return true; }
             }
