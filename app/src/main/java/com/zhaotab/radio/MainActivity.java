@@ -290,7 +290,10 @@ public class MainActivity extends Activity implements RadioService.Callback,
         toast(newMode == MODE_FAV ? "我的收藏" : newMode == MODE_RECENT ? "最近播放" : "全部电台");
     }
 
-    private void selectFilter(int index) {
+    private void selectFilter(int index) { selectFilter(index, true); }
+
+    /** grabFocus=false：左右键切类别时焦点本就在筛选栏，不再异步抢焦点 */
+    private void selectFilter(int index, boolean grabFocus) {
         filterIndex = index;
         if (index == 0 || index == 1) {
             boolean newMusic = index == 0;
@@ -300,7 +303,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
         } else {
             region = index - 2 < regionKeys.size() ? regionKeys.get(index - 2) : null;
         }
-        updateFilterFocus(true);
+        updateFilterFocus(grabFocus);
         applyFilter();
         rv.scrollToPosition(0);
     }
@@ -389,7 +392,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
         final int playingIdx = idx;
         final String playingKey = key;
         final int target = playingIdx >= 0 ? playingIdx : 0;
-        rv.post(() -> {
+        rv.postDelayed(() -> {
             rv.scrollToPosition(target);
             rv.post(() -> {
                 View v = playingIdx >= 0 ? rv.findViewWithTag(playingKey) : null;
@@ -397,7 +400,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
                 if (v != null) v.requestFocus();
                 syncFilterHighlight();
             });
-        });
+        }, 60);
     }
 
     /** 当前播放台仅在不可见时最小滚动露出 */
@@ -649,7 +652,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
             int next = filterIndex + delta;
             if (next < 0) next = 0;
             if (next >= filterBar.getChildCount()) next = filterBar.getChildCount() - 1;
-            if (mode == MODE_ALL) selectFilter(next);
+            if (mode == MODE_ALL) selectFilter(next, false);  // 焦点已在筛选栏，不异步抢回
             return true;
         }
 
