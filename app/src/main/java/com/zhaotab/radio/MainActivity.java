@@ -393,12 +393,13 @@ public class MainActivity extends Activity implements RadioService.Callback,
         }
         final int target = idx >= 0 ? idx : 0;
         final String targetKey = key;
+        final boolean hasPlaying = idx >= 0;
         // 筛选类别切换会 notifyDataSetChanged + 重建标签栏，列表当帧还未 layout，
         // 同步 findViewWithTag 必为 null，焦点会落到快捷栏。等一帧再抢回列表。
         rv.post(() -> {
             rv.scrollToPosition(target);
             rv.post(() -> {
-                View v = idx >= 0 ? rv.findViewWithTag(targetKey) : null;
+                View v = hasPlaying ? rv.findViewWithTag(targetKey) : null;
                 if (v == null) {
                     RecyclerView.ViewHolder vh = rv.findViewHolderForAdapterPosition(target);
                     if (vh != null) v = vh.itemView;
