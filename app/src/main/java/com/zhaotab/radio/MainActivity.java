@@ -292,18 +292,20 @@ public class MainActivity extends Activity implements RadioService.Callback,
 
     private void selectFilter(int index) { selectFilter(index, true); }
 
-    /** grabFocus=false：左右键切类别时焦点本就在筛选栏，不再异步抢焦点 */
+    /** grabFocus=false：左右键切类别时焦点本就在筛选栏，不再异步抢焦点；
+     *  但「音乐台/全部」会 rebuild 筛选栏，旧焦点 Button 被移除，必须重新抢回。 */
     private void selectFilter(int index, boolean grabFocus) {
+        boolean rebuilt = false;
         filterIndex = index;
         if (index == 0 || index == 1) {
             boolean newMusic = index == 0;
             boolean changed = newMusic != musicOnly;
             musicOnly = newMusic;
-            if (changed) { buildFilterBar(); filterIndex = index; }
+            if (changed) { buildFilterBar(); filterIndex = index; rebuilt = true; }
         } else {
             region = index - 2 < regionKeys.size() ? regionKeys.get(index - 2) : null;
         }
-        updateFilterFocus(grabFocus);
+        updateFilterFocus(grabFocus || rebuilt);
         applyFilter();
         rv.scrollToPosition(0);
     }
