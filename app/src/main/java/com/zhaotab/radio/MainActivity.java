@@ -35,7 +35,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
     private static final long BACK_WINDOW = 2500L;
     private static final int[] SLEEP_STEPS = {0, 15, 30, 45, 60, 90};
 
-    private static final String HINT_LIST = "▲▼ 选台　确定 播放　长按确定 收藏　左右 切类别　菜单 熄屏听";
+    private static final String HINT_LIST = "▲▼ 选台　确定 播放　长按确定 收藏　菜单 熄屏听";
     private static final String HINT_FILTER = "◀▶ 切换筛选　确定 进入列表　▼ 控制条";
     private static final String HINT_QUICK = "◀▶ 切入口　确定 打开　▼ 筛选/列表";
     private static final String HINT_PLAY = "◀▶ 切控制　确定 执行　▲▼ 离开控制条";
@@ -657,8 +657,9 @@ public class MainActivity extends Activity implements RadioService.Callback,
         boolean inList = focus != null && inside(focus, rv);
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-            // 左右键只在筛选栏/列表里切换类别；快捷栏与播放控制条交给系统焦点导航
+            // 左右键只在筛选栏切换类别；列表行内无横向目标，忽略，避免 selectFilter 把列表拉回首行
             if (inQuick || inPlay) return super.onKeyDown(keyCode, event);
+            if (!inFilter) return true;
             int delta = keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1;
             int next = filterIndex + delta;
             if (next < 0) next = 0;
