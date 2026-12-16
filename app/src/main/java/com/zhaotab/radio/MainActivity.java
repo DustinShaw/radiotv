@@ -392,15 +392,22 @@ public class MainActivity extends Activity implements RadioService.Callback,
             }
         }
         final int target = idx >= 0 ? idx : 0;
-        rv.scrollToPosition(target);
-        View v = idx >= 0 ? rv.findViewWithTag(key) : null;
-        if (v == null) {
-            RecyclerView.ViewHolder vh = rv.findViewHolderForAdapterPosition(target);
-            if (vh != null) v = vh.itemView;
-        }
-        if (v == null) v = rv.getChildAt(0);
-        if (v != null) v.requestFocus();
-        syncFilterHighlight();
+        final String targetKey = key;
+        // 筛选类别切换会 notifyDataSetChanged + 重建标签栏，列表当帧还未 layout，
+        // 同步 findViewWithTag 必为 null，焦点会落到快捷栏。等一帧再抢回列表。
+        rv.post(() -> {
+            rv.scrollToPosition(target);
+            rv.post(() -> {
+                View v = idx >= 0 ? rv.findViewWithTag(targetKey) : null;
+                if (v == null) {
+                    RecyclerView.ViewHolder vh = rv.findViewHolderForAdapterPosition(target);
+                    if (vh != null) v = vh.itemView;
+                }
+                if (v == null) v = rv.getChildAt(0);
+                if (v != null) v.requestFocus();
+                syncFilterHighlight();
+            });
+        });
     }
 
     /** 当前播放台仅在不可见时最小滚动露出 */
