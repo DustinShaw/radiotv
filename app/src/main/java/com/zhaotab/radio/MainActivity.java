@@ -589,6 +589,22 @@ public class MainActivity extends Activity implements RadioService.Callback,
         });
     }
 
+    /** 在事件分发层拦截筛选栏确定键：Button 会先消费按键，Activity.onKeyDown 收不到 */
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        int code = event.getKeyCode();
+        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+            View f = getCurrentFocus();
+            if (f != null && (inside(f, filterBar) || f == filterScroll)) {
+                if (event.getAction() == KeyEvent.ACTION_UP) {
+                    Log.d("RadiotvDebug", "dispatch center -> focusListFromFilter");
+                    focusListFromFilter();
+                }
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             // 播放中返回按焦点层级逐级上移：列表 → 控制条 → 筛选栏 → 顶层来源按钮 → 二次确认退出
@@ -708,10 +724,6 @@ public class MainActivity extends Activity implements RadioService.Callback,
             return super.onKeyDown(keyCode, event);
         }
 
-        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
-            Log.d("RadiotvDebug", "center inFilter=" + inFilter + " focus=" + focus);
-            if (inFilter) { focusListFromFilter(); return true; }
-        }
         return super.onKeyDown(keyCode, event);
     }
 
