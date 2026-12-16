@@ -556,14 +556,20 @@ public class MainActivity extends Activity implements RadioService.Callback,
 
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            // 播放中：第一次返回把焦点交给播放来源对应的顶层按钮；已在该按钮上才走二次确认退出
+            // 播放中返回逐级上移：列表/控制条 → 筛选栏 → 顶层来源按钮 → 二次确认退出
             if (current != null && state != PlayState.IDLE) {
                 Button source = playFromMode >= 0 && playFromMode < quickModeBtns.length
                         ? quickModeBtns[playFromMode] : null;
                 if (source == null) source = quickModeBtns[MODE_ALL];
                 View f = getCurrentFocus();
                 if (f != source) {
-                    focusQuickButton(source);
+                    boolean inFilter = f != null && (inside(f, filterBar) || f == filterScroll);
+                    // 全部电台模式有筛选栏：焦点不在筛选栏时先回筛选栏当前标签
+                    if (mode == MODE_ALL && filterScroll.getVisibility() == View.VISIBLE && !inFilter) {
+                        updateFilterFocus(true);
+                    } else {
+                        focusQuickButton(source);
+                    }
                     return true;
                 }
                 long now = SystemClock.elapsedRealtime();
