@@ -389,18 +389,16 @@ public class MainActivity extends Activity implements RadioService.Callback,
                 if (key.equals(FavoritesStore.keyOf(shown.get(i)))) { idx = i; break; }
             }
         }
-        final int playingIdx = idx;
-        final String playingKey = key;
-        final int target = playingIdx >= 0 ? playingIdx : 0;
-        rv.postDelayed(() -> {
-            rv.scrollToPosition(target);
-            rv.post(() -> {
-                View v = playingIdx >= 0 ? rv.findViewWithTag(playingKey) : null;
-                if (v == null) v = rv.getChildAt(0);
-                if (v != null) v.requestFocus();
-                syncFilterHighlight();
-            });
-        }, 60);
+        final int target = idx >= 0 ? idx : 0;
+        rv.scrollToPosition(target);
+        View v = idx >= 0 ? rv.findViewWithTag(key) : null;
+        if (v == null) {
+            RecyclerView.ViewHolder vh = rv.findViewHolderForAdapterPosition(target);
+            if (vh != null) v = vh.itemView;
+        }
+        if (v == null) v = rv.getChildAt(0);
+        if (v != null) v.requestFocus();
+        syncFilterHighlight();
     }
 
     /** 当前播放台仅在不可见时最小滚动露出 */
