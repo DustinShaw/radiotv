@@ -196,16 +196,22 @@ public class MainActivity extends Activity implements RadioService.Callback,
     }
 
     private void addFilter(String label, final int index) {
-        Button btn = barButton(label, "filter", v -> selectFilter(index));
+        Button btn = barButton(label, "filter", v -> onFilterClick(index));
         filterBar.addView(btn);
     }
 
     private void addRegion(String label, final String p, int count) {
         Button btn = barButton(label + " " + count, "filter", null);
         btn.setTag("filter");
-        btn.setOnClickListener(v -> selectFilter(filterBar.indexOfChild(btn)));
+        btn.setOnClickListener(v -> onFilterClick(filterBar.indexOfChild(btn)));
         filterBar.addView(btn);
         regionKeys.add(p);
+    }
+
+    /** 筛选按钮点击：类别已选中（左右键切过来的）则下移列表；否则先切换类别 */
+    private void onFilterClick(final int index) {
+        if (filterIndex == index) focusListFromFilter();
+        else selectFilter(index);
     }
 
     private List<Station> musicSubset() {
