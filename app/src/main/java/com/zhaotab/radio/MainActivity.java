@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewTreeObserver;
@@ -210,6 +211,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
 
     /** 筛选按钮点击：类别已选中（左右键切过来的）则下移列表；否则先切换类别 */
     private void onFilterClick(final int index) {
+        Log.d("RadiotvDebug", "onFilterClick index=" + index + " filterIndex=" + filterIndex);
         if (filterIndex == index) focusListFromFilter();
         else selectFilter(index);
     }
@@ -398,6 +400,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
         }
         if (v == null) v = rv.getChildAt(0);
         if (v != null) v.requestFocus();
+        Log.d("RadiotvDebug", "focusListFromFilter idx=" + idx + " v=" + v + " focus=" + getCurrentFocus());
         syncFilterHighlight();
     }
 
@@ -706,6 +709,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
         }
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+            Log.d("RadiotvDebug", "center inFilter=" + inFilter + " focus=" + focus);
             if (inFilter) { focusListFromFilter(); return true; }
         }
         return super.onKeyDown(keyCode, event);
