@@ -8,8 +8,8 @@ android {
         applicationId 'com.zhaotab.radio'
         minSdk 23          // 安卓 6.0
         targetSdk 34
-        versionCode 12
-        versionName '2.0.1'
+        versionCode 13
+        versionName '2.1.0'
     }
 
     buildTypes {
