@@ -50,6 +50,8 @@ public class MainActivity extends Activity implements RadioService.Callback,
     private Button btnPlayPause, btnStar;
 
     private int mode = MODE_ALL;
+    private int playFromMode = MODE_ALL;              // 当前播放电台来自哪个顶层菜单
+    private Button[] quickModeBtns = new Button[3];   // 全部/收藏/最近，索引对应 MODE_*
     private boolean musicOnly = false;
     private String region = null;
     private List<String> regionKeys = new ArrayList<>();
@@ -104,6 +106,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
                 .addOnGlobalFocusChangeListener(new ViewTreeObserver.OnGlobalFocusChangeListener() {
                     @Override public void onGlobalFocusChanged(View oldFocus, View newFocus) {
                         syncFilterHighlight();
+                        syncQuickHighlight();
                         updateHint();
                     }
                 });
@@ -130,9 +133,12 @@ public class MainActivity extends Activity implements RadioService.Callback,
 
     private void buildQuickBar() {
         quickBar.removeAllViews();
-        quickBar.addView(barButton("全部电台", "quick", v -> switchMode(MODE_ALL)));
-        quickBar.addView(barButton("我的收藏", "quick", v -> switchMode(MODE_FAV)));
-        quickBar.addView(barButton("最近播放", "quick", v -> switchMode(MODE_RECENT)));
+        quickModeBtns[MODE_ALL] = barButton("全部电台", "quick", v -> switchMode(MODE_ALL));
+        quickModeBtns[MODE_FAV] = barButton("我的收藏", "quick", v -> switchMode(MODE_FAV));
+        quickModeBtns[MODE_RECENT] = barButton("最近播放", "quick", v -> switchMode(MODE_RECENT));
+        quickBar.addView(quickModeBtns[MODE_ALL]);
+        quickBar.addView(quickModeBtns[MODE_FAV]);
+        quickBar.addView(quickModeBtns[MODE_RECENT]);
         quickBar.addView(barButton("搜索", "quick", v ->
                 startActivityForResult(new Intent(this, SearchActivity.class), REQ_SEARCH)));
         quickBar.addView(barButton("熄屏听", "quick", v -> enterScreenOff()));
@@ -233,6 +239,19 @@ public class MainActivity extends Activity implements RadioService.Callback,
         }
     }
 
+    /** 顶层菜单高亮：焦点在快捷栏 → 只有焦点按钮高亮；
+     *  焦点离开且正在播放 → 按播放来源 playFromMode selected 兜底高亮。 */
+    private void syncQuickHighlight() {
+        for (Button b : quickModeBtns) if (b != null) b.setSelected(false);
+        View f = getCurrentFocus();
+        if (f != null && (inside(f, quickBar) || f == quickScroll)) return;
+        if (current != null && state != PlayState.IDLE
+                && playFromMode >= 0 && playFromMode < quickModeBtns.length
+                && quickModeBtns[playFromMode] != null) {
+            quickModeBtns[playFromMode].setSelected(true);
+        }
+    }
+
     // ---------------- 数据 / 模式 ----------------
 
     private void applyFilter() {
@@ -317,13 +336,17 @@ public class MainActivity extends Activity implements RadioService.Callback,
 
     // ---------------- 播放 ----------------
 
-    private void playStation(Station s) { playStation(s, true); }
+    private void playStation(Station s) { playStation(s, true, true); }
 
     /** moveFocusToList=true：从列表/搜索发起播放时把焦点还给电台行；
-     *  false：从播放控制条发起（上一台/下一台/重试）时焦点必须留在按下的按钮上。 */
-    private void playStation(Station s, boolean moveFocusToList) {
+     *  false：从播放控制条发起（上一台/下一台/重试）时焦点必须留在按下的按钮上。
+     *  recordSource=true：从列表/搜索点播，按当前 mode 记住播放来源；false：控制条切台，沿用原来源。 */
+    private void playStation(Station s, boolean moveFocusToList) { playStation(s, moveFocusToList, false); }
+
+    private void playStation(Station s, boolean moveFocusToList, boolean recordSource) {
         if (s == null) return;
         current = s;
+        if (recordSource) playFromMode = mode;
         switching = false;
         FavoritesStore.addRecent(this, s);
         FavoritesStore.setViewMode(this, mode);
@@ -373,7 +396,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
 
     private void togglePlayPause() {
         if (current == null) {
-            if (!shown.isEmpty()) playStation(shown.get(0), false);
+            if (!shown.isEmpty()) playStation(shown.get(0), false, true);  // 首播：按当前 mode 记录来源
             else toast("请先选台");
         } else if (state == PlayState.PAUSED) {
             RadioService.resume(this);
@@ -476,6 +499,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
                 : "电台随身听　·　" + s + "：" + current.name);
         tvSleep.setText(sleepMinutes > 0 ? "睡眠 " + sleepMinutes + " 分钟" : "");
         updatePlayBar();
+        syncQuickHighlight();
         updateHint();
     }
 
@@ -518,10 +542,30 @@ public class MainActivity extends Activity implements RadioService.Callback,
 
     // ---------------- 遥控器 ----------------
 
+    /** 把焦点移到快捷栏指定按钮，仅在不可见时最小滚动露出 */
+    private void focusQuickButton(final Button target) {
+        if (target == null) return;
+        target.post(() -> {
+            int left = target.getLeft(), right = target.getRight();
+            int sLeft = quickScroll.getScrollX(), sRight = sLeft + quickScroll.getWidth();
+            if (left < sLeft) quickScroll.scrollTo(left, 0);
+            else if (right > sRight) quickScroll.scrollTo(right - quickScroll.getWidth(), 0);
+            target.requestFocus();
+        });
+    }
+
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            if (mode != MODE_ALL) { switchMode(MODE_ALL); return true; }
+            // 播放中：第一次返回把焦点交给播放来源对应的顶层按钮；已在该按钮上才走二次确认退出
             if (current != null && state != PlayState.IDLE) {
+                Button source = playFromMode >= 0 && playFromMode < quickModeBtns.length
+                        ? quickModeBtns[playFromMode] : null;
+                if (source == null) source = quickModeBtns[MODE_ALL];
+                View f = getCurrentFocus();
+                if (f != source) {
+                    focusQuickButton(source);
+                    return true;
+                }
                 long now = SystemClock.elapsedRealtime();
                 if (now - lastBackTs > BACK_WINDOW) {
                     lastBackTs = now;
@@ -532,6 +576,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
                 }
                 return true;
             }
+            if (mode != MODE_ALL) { switchMode(MODE_ALL); return true; }
             RadioService.stop(this);
             finish();
             return true;
