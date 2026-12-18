@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 本地偏好存储（v2.0.0）：收藏、最近播放、上次收听、睡眠定时与导航状态。
+ * 本地偏好存储：收藏、最近播放、上次收听与导航状态。
  * 全部保存在应用私有 SharedPreferences，不联网、不收集数据、免登录。
  * 电台以稳定 id 为键，目录更新后按 id 重新匹配，改名不失联。
  */
@@ -19,7 +19,6 @@ public final class FavoritesStore {
     private static final String K_FAV = "favorites";
     private static final String K_RECENT = "recents";
     private static final String K_LAST = "last_id";
-    private static final String K_SLEEP = "sleep_min";
     private static final String K_MODE = "view_mode";
     private static final String K_MUSIC = "music_only";
     private static final String K_REGION = "region";
@@ -104,16 +103,6 @@ public final class FavoritesStore {
 
     public static String getLastId(Context ctx) {
         return prefs(ctx).getString(K_LAST, "");
-    }
-
-    // ---------- 睡眠定时 ----------
-
-    public static int getSleepMinutes(Context ctx) {
-        return prefs(ctx).getInt(K_SLEEP, 0);
-    }
-
-    public static void setSleepMinutes(Context ctx, int minutes) {
-        prefs(ctx).edit().putInt(K_SLEEP, minutes).apply();
     }
 
     // ---------- 导航状态记忆 ----------

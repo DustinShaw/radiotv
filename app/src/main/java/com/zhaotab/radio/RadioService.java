@@ -10,9 +10,7 @@ import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.os.Build;
-import android.os.Handler;
 import android.os.IBinder;
-import android.os.Looper;
 import android.os.PowerManager;
 
 import androidx.media3.common.MediaItem;
@@ -21,12 +19,11 @@ import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
 
 /** 后台播放服务：ExoPlayer 解码 HLS/MP3/AAC，前台通知保证息屏不断。
- *  v2.0.0：增加显式状态机、用户主动暂停保护、上一台/下一台由 UI 编排、睡眠定时。 */
+ *  无用户暂停、无睡眠定时：选台即播；音频焦点被系统打断时被动暂停，回来自动恢复。 */
 public class RadioService extends Service {
 
     public interface Callback {
         void onState(PlayState state, String name, String detail);
-        void onSleepTick(int minutesLeft);
     }
 
     private static volatile Callback callback;
@@ -40,24 +37,7 @@ public class RadioService extends Service {
     private static String curName = "";
     private static PlayState curState = PlayState.IDLE;
     private static String curDetail = "";
-    private static boolean userPaused = false;   // 用户主动暂停：音频焦点恢复时绝不自动出声
     private boolean focusLossPaused = false;
-
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private int sleepMinutes = 0;
-    private final Runnable sleepTick = new Runnable() {
-        @Override public void run() {
-            if (sleepMinutes <= 0) return;
-            sleepMinutes--;
-            FavoritesStore.setSleepMinutes(RadioService.this, sleepMinutes);
-            if (callback != null) callback.onSleepTick(sleepMinutes);
-            if (sleepMinutes == 0) {
-                stop("睡眠定时已结束");
-            } else {
-                handler.postDelayed(this, 60_000L);
-            }
-        }
-    };
 
     public static void setCallback(Callback c) { callback = c; }
 
@@ -91,8 +71,8 @@ public class RadioService extends Service {
                 }
             } else if (fc == AudioManager.AUDIOFOCUS_GAIN) {
                 hasFocus = true;
-                // 关键：用户主动暂停时，焦点回来也不自动播放
-                if (focusLossPaused && !userPaused && player != null
+                // 系统打断导致的暂停，焦点回来自动恢复（无用户主动暂停概念）
+                if (focusLossPaused && player != null
                         && curState != PlayState.IDLE && curState != PlayState.FAILED) {
                     focusLossPaused = false;
                     player.play();
@@ -108,11 +88,6 @@ public class RadioService extends Service {
                             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                     .setOnAudioFocusChangeListener(focusListener)
                     .build();
-        }
-        sleepMinutes = FavoritesStore.getSleepMinutes(this);
-        if (sleepMinutes > 0) {
-            handler.removeCallbacks(sleepTick);
-            handler.postDelayed(sleepTick, 60_000L);
         }
     }
 
@@ -133,7 +108,6 @@ public class RadioService extends Service {
         if (intent == null || intent.getAction() == null) return START_NOT_STICKY;
         switch (intent.getAction()) {
             case "PLAY":
-                userPaused = false;
                 focusLossPaused = false;
                 start(intent.getStringExtra("name"), intent.getStringExtra("url"));
                 break;
@@ -141,18 +115,8 @@ public class RadioService extends Service {
                 stop("已停止播放");
                 stopSelf();
                 break;
-            case "PAUSE":
-                pauseByUser();
-                break;
-            case "RESUME":
-                resumeByUser();
-                break;
-            case "SLEEP":
-                setSleep(intent.getIntExtra("minutes", 0));
-                break;
             case "QUERY":
                 emit(curState, curDetail);
-                if (callback != null) callback.onSleepTick(sleepMinutes);
                 break;
         }
         return START_NOT_STICKY;
@@ -191,35 +155,8 @@ public class RadioService extends Service {
         }
     }
 
-    private void pauseByUser() {
-        if (curState == PlayState.IDLE || curState == PlayState.FAILED) return;
-        userPaused = true;
-        if (player != null) player.pause();
-        emit(PlayState.PAUSED, "已手动暂停");
-        notifyForeground();
-    }
-
-    private void resumeByUser() {
-        if (curState == PlayState.IDLE || curState == PlayState.FAILED) return;
-        userPaused = false;
-        focusLossPaused = false;
-        requestFocus();
-        if (player != null) player.play();
-        emit(PlayState.BUFFERING, "正在恢复播放");
-        notifyForeground();
-    }
-
-    private void setSleep(int minutes) {
-        handler.removeCallbacks(sleepTick);
-        sleepMinutes = minutes < 0 ? 0 : minutes;
-        FavoritesStore.setSleepMinutes(this, sleepMinutes);
-        if (callback != null) callback.onSleepTick(sleepMinutes);
-        if (sleepMinutes > 0) handler.postDelayed(sleepTick, 60_000L);
-    }
-
     private void stop(String detail) {
         resetPlayer();
-        userPaused = false;
         focusLossPaused = false;
         curName = "";
         emit(PlayState.IDLE, detail);
@@ -287,23 +224,7 @@ public class RadioService extends Service {
         ctx.startService(new Intent(ctx, RadioService.class).setAction("STOP"));
     }
 
-    public static void pause(Context ctx) {
-        ctx.startService(new Intent(ctx, RadioService.class).setAction("PAUSE"));
-    }
-
-    public static void resume(Context ctx) {
-        ctx.startService(new Intent(ctx, RadioService.class).setAction("RESUME"));
-    }
-
-    /** minutes=0 取消定时 */
-    public static void sleep(Context ctx, int minutes) {
-        Intent i = new Intent(ctx, RadioService.class).setAction("SLEEP");
-        i.putExtra("minutes", minutes);
-        ctx.startService(i);
-    }
-
     @Override public void onDestroy() {
-        handler.removeCallbacks(sleepTick);
         if (player != null) player.release();
         abandonFocus();
         releaseWakeLock();

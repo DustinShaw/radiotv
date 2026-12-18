@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 播放来源弱标识：橙色小圆点，叠在「当前浏览模式」按钮上表示播放来自该菜单 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <size android:width="10dp" android:height="10dp" />
+    <solid android:color="#FFB74D" />
+</shape>
