@@ -68,6 +68,9 @@ public class MainActivity extends Activity implements RadioService.Callback,
     private Station current;                 // 当前播放电台
     private PlayState state = PlayState.IDLE;
     private boolean switching = false;       // 正在自动换源（UI 状态覆盖层）
+    private int failStreak = 0;              // 连续连接失败次数（换源也失败才累加）
+    private static final int MAX_FAIL_STREAK = 3;
+    private boolean autoJump = false;        // 自动跳台中，避免重置 failStreak
     private long lastBackTs = 0;
 
     // 当前焦点控件呼吸态：焦点迁移时复用到新控件，增强 TV 远距离视觉定位
@@ -480,6 +483,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
     /** 播放电台：唯一入口，按当前 mode 记录来源，焦点留在电台行 */
     private void playStation(Station s) {
         if (s == null) return;
+        if (!autoJump) failStreak = 0;   // 手动/新播放清零连续失败计数；自动跳台保留
         current = s;
         playFromMode = mode;
         playFromFilter = filterIndex;   // 记录播放来源分类，供分类区弱语义圆点
@@ -572,12 +576,36 @@ public class MainActivity extends Activity implements RadioService.Callback,
                     RadioService.play(MainActivity.this, current.name, current.url);
                     toast("已切换备用音源");
                 } else {
-                    toast("换源失败 · 请上下键换台");
-                    state = PlayState.FAILED;
+                    autoJumpNext();
                 }
                 updateUI();
             }
         });
+    }
+
+    /** 换源仍失败：按 shown 顺序播下一台，末台回 shown[0] 循环。
+     *  连续失败 MAX_FAIL_STREAK 次则停手，焦点回列表并提示，避免死循环。 */
+    private void autoJumpNext() {
+        failStreak++;
+        if (failStreak >= MAX_FAIL_STREAK) {
+            toast("连续 " + MAX_FAIL_STREAK + " 次连接失败，请手动选台");
+            state = PlayState.FAILED;
+            switching = false;
+            focusRow(ROW_LIST);
+            return;
+        }
+        if (shown.isEmpty()) return;
+        String key = current == null ? "" : FavoritesStore.keyOf(current);
+        int idx = -1;
+        for (int i = 0; i < shown.size(); i++) {
+            if (key.equals(FavoritesStore.keyOf(shown.get(i)))) { idx = i; break; }
+        }
+        int next = (idx + 1) % shown.size();   // idx=-1 时 next=0，从首台开始
+        Station s = shown.get(next);
+        autoJump = true;
+        playStation(s);
+        autoJump = false;
+        toast("换源失败 · 自动播放下一台：" + s.name);
     }
 
     // ---------------- 回调与 UI ----------------
@@ -592,6 +620,8 @@ public class MainActivity extends Activity implements RadioService.Callback,
 
     @Override public void onState(PlayState st, String name, String detail) {
         state = st;
+        if (st == PlayState.PLAYING) failStreak = 0;   // 成功播放，重置连续失败
+        adapter.setPlayState(st);                      // 二义图标：▶ / 缓冲旋转
         if (st == PlayState.FAILED && current != null) tryResolveSource();
         updateUI();
     }
