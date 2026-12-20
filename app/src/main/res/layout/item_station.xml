@@ -13,16 +13,25 @@
     <FrameLayout
         android:layout_width="30dp"
         android:layout_height="30dp"
-        android:layout_gravity="center_vertical">
+        android:layout_gravity="center_vertical"
+        android:layout_marginRight="8dp">
 
-        <TextView
-            android:id="@+id/itemPlay"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:textColor="#FFD166"
-            android:textSize="20sp"
-            android:textStyle="bold" />
+        <LinearLayout
+            android:id="@+id/itemEq"
+            android:layout_width="wrap_content"
+            android:layout_height="16dp"
+            android:layout_gravity="center"
+            android:orientation="horizontal"
+            android:gravity="bottom"
+            android:focusable="false"
+            android:clickable="false"
+            android:visibility="gone">
+
+            <View android:layout_width="3dp" android:layout_height="16dp" android:background="#FFFFFF" android:layout_marginRight="3dp" />
+            <View android:layout_width="3dp" android:layout_height="16dp" android:background="#FFFFFF" android:layout_marginRight="3dp" />
+            <View android:layout_width="3dp" android:layout_height="16dp" android:background="#FFFFFF" android:layout_marginRight="3dp" />
+            <View android:layout_width="3dp" android:layout_height="16dp" android:background="#FFFFFF" />
+        </LinearLayout>
 
         <ProgressBar
             android:id="@+id/itemBuffering"
@@ -46,25 +55,6 @@
         android:textStyle="bold"
         android:singleLine="true"
         android:ellipsize="end" />
-
-    <LinearLayout
-        android:id="@+id/itemEq"
-        android:layout_width="wrap_content"
-        android:layout_height="16dp"
-        android:layout_gravity="center_vertical"
-        android:layout_marginLeft="12dp"
-        android:layout_marginRight="12dp"
-        android:orientation="horizontal"
-        android:gravity="bottom"
-        android:focusable="false"
-        android:clickable="false"
-        android:visibility="gone">
-
-        <View android:layout_width="3dp" android:layout_height="16dp" android:background="#FFFFFF" android:layout_marginRight="3dp" />
-        <View android:layout_width="3dp" android:layout_height="16dp" android:background="#FFFFFF" android:layout_marginRight="3dp" />
-        <View android:layout_width="3dp" android:layout_height="16dp" android:background="#FFFFFF" android:layout_marginRight="3dp" />
-        <View android:layout_width="3dp" android:layout_height="16dp" android:background="#FFFFFF" />
-    </LinearLayout>
 
     <TextView
         android:id="@+id/itemStar"

@@ -622,7 +622,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
     @Override public void onState(PlayState st, String name, String detail) {
         state = st;
         if (st == PlayState.PLAYING) failStreak = 0;   // 成功播放，重置连续失败
-        adapter.setPlayState(st);                      // 二义图标：▶ / 缓冲旋转
+        adapter.setPlayState(st);                      // 二义图标：EQ / 缓冲旋转
         if (st == PlayState.FAILED && current != null) tryResolveSource();
         updateUI();
     }

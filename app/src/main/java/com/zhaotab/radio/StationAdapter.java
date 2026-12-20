@@ -17,7 +17,8 @@ import java.util.Set;
 
 /**
  * 三状态分离：焦点由系统 selector 表达；选中（收藏）用星标；正在播放用二义图标：
- *   播放态 ▶ + 右侧 EQ 跳动 / 缓冲态旋转 ProgressBar（CONNECTING/BUFFERING/RECONNECTING/SWITCHING）。
+ *   行首图标位：播放态 EQ 跳动 / 缓冲态旋转 ProgressBar（CONNECTING/BUFFERING/RECONNECTING/SWITCHING）；
+ *   普通行留空。EQ 已不再放在星标前。
  * 焦点保护：setHasStableIds(true) + 播放/缓冲状态仅局部刷新，避免 notifyDataSetChanged
  * 整表重绑抢走当前播放行焦点。
  * EQ 动画：Adapter 级 ValueAnimator 持续供相位，直接写播放行 4 根柱 scaleY；
@@ -56,7 +57,7 @@ public class StationAdapter extends RecyclerView.Adapter<StationAdapter.VH> {
         notifyKey(newKey);
     }
 
-    /** 播放态 ▶ / 缓冲态旋转图标：只影响正在播放的那一行（局部刷新，保护焦点） */
+    /** 播放态 EQ / 缓冲态旋转图标：只影响正在播放的那一行（局部刷新，保护焦点） */
     public void setPlayState(PlayState st) {
         playState = st == null ? PlayState.IDLE : st;
         notifyKey(playingKey);
@@ -108,13 +109,12 @@ public class StationAdapter extends RecyclerView.Adapter<StationAdapter.VH> {
     }
 
     static class VH extends RecyclerView.ViewHolder {
-        TextView play, name, star, meta;
+        TextView name, star, meta;
         ProgressBar buffering;
         LinearLayout eq;
         View[] eqBars;
         VH(View v) {
             super(v);
-            play = v.findViewById(R.id.itemPlay);
             buffering = v.findViewById(R.id.itemBuffering);
             name = v.findViewById(R.id.itemName);
             star = v.findViewById(R.id.itemStar);
@@ -141,7 +141,6 @@ public class StationAdapter extends RecyclerView.Adapter<StationAdapter.VH> {
         boolean playing = key.equals(playingKey);
         boolean buffering = playing && isBuffering(playState);
         boolean showEq = playing && playState == PlayState.PLAYING;
-        h.play.setText(playing && !buffering ? "▶" : "");
         h.buffering.setVisibility(buffering ? View.VISIBLE : View.GONE);
         h.star.setText(favorites.contains(key) ? "★" : "☆");
         syncEq(h, showEq);
