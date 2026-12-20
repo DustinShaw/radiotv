@@ -103,10 +103,13 @@ public class MainActivity extends Activity implements RadioService.Callback,
         buildQuickBar();
         buildFilterBar();
         applyFilter();
-        restoreNav();
+        // 续播台作为焦点目标，避免 restoreNav 的异步抢焦点覆盖到别的台
+        Station lastToPlay = findLastStation();
+        restoreNav(lastToPlay);
 
         RadioService.setCallback(this);
         RadioService.query(this);
+        autoPlayLast(lastToPlay);   // 启动时自动续播上次电台
         getWindow().getDecorView().getViewTreeObserver()
                 .addOnGlobalFocusChangeListener(new ViewTreeObserver.OnGlobalFocusChangeListener() {
                     @Override public void onGlobalFocusChanged(final View oldFocus, final View newFocus) {
@@ -423,9 +426,17 @@ public class MainActivity extends Activity implements RadioService.Callback,
         rv.scrollToPosition(0);
     }
 
-    /** 恢复上次的列表位置与焦点电台（不自动播放） */
-    private void restoreNav() {
-        String focusKey = FavoritesStore.getFocusId(this);
+    /** 上次播放电台：按稳定 id 找回；目录已下架返回 null */
+    private Station findLastStation() {
+        String key = FavoritesStore.getLastId(this);
+        return key.length() == 0 ? null : FavoritesStore.find(all, key);
+    }
+
+    /** 恢复上次的列表位置与焦点电台（不自动播放）。
+     *  preferred 非空时优先定位到该台，供续播与焦点保持一致。 */
+    private void restoreNav(Station preferred) {
+        String focusKey = preferred != null ? FavoritesStore.keyOf(preferred)
+                : FavoritesStore.getFocusId(this);
         int target = -1;
         if (focusKey.length() > 0) {
             for (int i = 0; i < shown.size(); i++) {
@@ -434,10 +445,11 @@ public class MainActivity extends Activity implements RadioService.Callback,
         }
         if (target < 0) target = Math.min(FavoritesStore.getScrollPos(this), shown.size() - 1);
         final int idx = Math.max(target, 0);
+        final String key = focusKey;
         rv.post(() -> {
             rv.scrollToPosition(idx);
             rv.post(() -> {
-                View child = rv.findViewWithTag(FavoritesStore.getFocusId(this));
+                View child = rv.findViewWithTag(key);
                 if (child != null) child.requestFocus();
                 else {
                     View first = rv.getChildAt(0);
@@ -446,6 +458,11 @@ public class MainActivity extends Activity implements RadioService.Callback,
                 syncFilterHighlight();
             });
         });
+    }
+
+    /** 启动时自动续播上次电台：不改导航筛选状态，只在列表中定位并播放。 */
+    private void autoPlayLast(Station last) {
+        if (last != null) playStation(last);
     }
 
     private void saveNav() {
