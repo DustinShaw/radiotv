@@ -351,7 +351,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
     }
 
     /** 焦点控件呼吸态：alpha 明暗循环（1.0↔0.65），焦点迁移时从旧控件移到新控件。
-     *  统一作用于三层焦点控件（快捷按钮/分类文字/列表项），不改各自 selector。 */
+     *  作用于快捷栏/分类文字；列表项已有 EQ 视觉识别，不再加呼吸态。 */
     private void updateBreath(View oldFocus, View newFocus) {
         if (breathAnim != null) {
             breathAnim.cancel();
@@ -362,6 +362,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
             breathView = null;
         }
         if (newFocus == null || newFocus == quickScroll || rowOf(newFocus) == ROW_NONE) return;
+        if (rowOf(newFocus) == ROW_LIST) return;   // 列表项用 EQ 识别，不呼吸
         breathView = newFocus;
         breathAnim = ObjectAnimator.ofFloat(newFocus, "alpha", 1f, 0.65f);
         breathAnim.setDuration(1100);
@@ -1021,6 +1022,7 @@ public class MainActivity extends Activity implements RadioService.Callback,
     @Override protected void onDestroy() {
         saveNav();
         stopBreath();
+        if (adapter != null) adapter.release();
         RadioService.setCallback(null);
         super.onDestroy();
     }
